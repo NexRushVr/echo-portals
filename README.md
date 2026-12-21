@@ -9,6 +9,8 @@ This is still an early prototype. Back up your project before you install.
 
 ![The two rings with their in/out arrows and level gauges](https://raw.githubusercontent.com/NexRushVr/echo-portals/main/docs/rings.png)
 
+**New to uploading avatars?** Follow the [step-by-step setup guide](docs/TUTORIAL.md). It also covers common errors.
+
 ## What it does
 
 - **Place the rings with your hands.** Turn on *Place A* and the blue ring rides just in front of your right palm; turn it
