@@ -31,7 +31,7 @@ public static class PortalMenu
         foreach (var p in new[] { pA, pB }) p.GetComponent<VRCParentConstraint>().FreezeToWorld = true;
         Follow(root.transform, frameA);
 
-        EnsureFolder(clipFolder);
+        PortalPaths.Ensure(clipFolder);
         string P(Transform t) => AnimationUtility.CalculateTransformPath(t, root.transform);
         var on = Clip(clipFolder, "PortalOn", c =>
         {
@@ -86,7 +86,7 @@ public static class PortalMenu
 
     // an existing VRCFury toggle with an animation clip, cloned so every VRCFury field keeps a valid value; null = none on
     // the avatar, then new toggles are made with VRCFury's public API (com.vrcfury.api.FuryComponents.CreateToggle)
-    static MonoBehaviour Template(GameObject root) => ForceApi ? null :
+    internal static MonoBehaviour Template(GameObject root) => ForceApi ? null :
         root.GetComponentsInChildren<MonoBehaviour>(true).FirstOrDefault(c => c && c.GetType().FullName == "VF.Model.VRCFury"
             && c.GetType().GetField("content")?.GetValue(c)?.GetType().Name == "Toggle"
             && ((State(c)?.GetType().GetField("actions")?.GetValue(State(c)) as System.Collections.IList)?.Cast<object>().Any(a => a.GetType().Name == "AnimationClipAction") ?? false));
@@ -116,8 +116,9 @@ public static class PortalMenu
     {
         if (template)
         {
-            UnityEditorInternal.ComponentUtility.CopyComponent(template);
-            UnityEditorInternal.ComponentUtility.PasteComponentAsNew(host);
+            // PasteComponentAsNew records the added component in Unity's current Undo group.
+            if (!UnityEditorInternal.ComponentUtility.CopyComponent(template) || !UnityEditorInternal.ComponentUtility.PasteComponentAsNew(host))
+                throw new InvalidOperationException($"Couldn't add the toggle on '{host.name}'. Check VRCFury.");
         }
         else NewToggle(host, clip);
         var c = host.GetComponents<MonoBehaviour>().Last(x => x && x.GetType().FullName == "VF.Model.VRCFury");
@@ -133,32 +134,49 @@ public static class PortalMenu
         actions.Clear(); actions.Add(action);
         action.GetType().GetField("localOnly")?.SetValue(action, localOnly);
         action.GetType().GetField("remoteOnly")?.SetValue(action, false);
-        var guidClip = action.GetType().GetField("clip").GetValue(action);
-        string path = AssetDatabase.GetAssetPath(clip);
-        guidClip.GetType().GetField("objRef").SetValue(guidClip, clip);
-        guidClip.GetType().GetField("id").SetValue(guidClip, AssetDatabase.AssetPathToGUID(path) + "|" + path);
-        EditorUtility.SetDirty(c);
+        SetClip(c, action.GetType().GetField("clip").GetValue(action), clip);
     }
 
-    // the clip of a VRCFury toggle anywhere on the avatar (null if none)
-    public static AnimationClip ToggleClip(GameObject root, string name)
+    internal static void SetClip(MonoBehaviour host, object wrapper, AnimationClip clip)
     {
-        foreach (var m in root.GetComponentsInChildren<MonoBehaviour>(true))
+        var path = AssetDatabase.GetAssetPath(clip);
+        wrapper.GetType().GetField("objRef").SetValue(wrapper, clip);
+        wrapper.GetType().GetField("id").SetValue(wrapper, string.IsNullOrEmpty(path) ? "" : AssetDatabase.AssetPathToGUID(path) + "|" + path);
+        if (string.IsNullOrEmpty(path)) return; // in-memory build motion
+        EditorUtility.SetDirty(host);
+        if (PrefabUtility.IsPartOfPrefabInstance(host)) PrefabUtility.RecordPrefabInstancePropertyModifications(host);
+    }
+
+    // VRCFury can restore a missing object reference from the saved GUID.
+    internal static T ResolveAsset<T>(T asset, string id) where T : UnityEngine.Object =>
+        asset || string.IsNullOrEmpty(id) ? asset : AssetDatabase.LoadAssetAtPath<T>(AssetDatabase.GUIDToAssetPath(id.Split('|', ':')[0]));
+
+    internal static IEnumerable<(MonoBehaviour host, object wrapper, AnimationClip clip)> Clips(GameObject root)
+    {
+        var vf = Type.GetType("VF.Model.VRCFury, VRCFury");
+        if (vf == null) yield break;
+        foreach (var m in root.GetComponentsInChildren(vf, true).OfType<MonoBehaviour>())
         {
-            if (!m || m.GetType().FullName != "VF.Model.VRCFury" || FuryName(m) != name) continue;
+            if (!m || m.GetType() != vf) continue;
             var state = State(m);
             if (!(state?.GetType().GetField("actions")?.GetValue(state) is System.Collections.IList actions)) continue;
             foreach (var a in actions)
             {
-                if (a == null || a.GetType().Name != "AnimationClipAction") continue;
+                if (a?.GetType().Name != "AnimationClipAction") continue;
                 var g = a.GetType().GetField("clip")?.GetValue(a);
-                if (g?.GetType().GetField("objRef")?.GetValue(g) is AnimationClip clip) return clip;
-                var id = g?.GetType().GetField("id")?.GetValue(g) as string;
-                if (!string.IsNullOrEmpty(id)) { var c = AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(id.Split('|')[0])); if (c) return c; }
+                if (g == null) continue;
+                yield return (m, g, ResolveAsset(g.GetType().GetField("objRef")?.GetValue(g) as AnimationClip,
+                    g.GetType().GetField("id")?.GetValue(g) as string));
             }
         }
-        return null;
     }
+
+    internal static bool SingleClipToggle(MonoBehaviour host) =>
+        host.GetType().GetField("content")?.GetValue(host)?.GetType().Name == "Toggle" &&
+        State(host)?.GetType().GetField("actions")?.GetValue(State(host)) is System.Collections.IList actions && actions.Count == 1;
+
+    public static AnimationClip ToggleClip(GameObject root, string name) =>
+        Clips(root).FirstOrDefault(x => x.clip && FuryName(x.host) == name).clip;
 
     public static string FuryName(MonoBehaviour m) =>
         m.GetType().GetField("content")?.GetValue(m) is object c ? c.GetType().GetField("name")?.GetValue(c) as string : null;
@@ -169,6 +187,69 @@ public static class PortalMenu
         var gone = host.GetComponents<MonoBehaviour>().Where(m => m && m.GetType().FullName == "VF.Model.VRCFury" && match(m)).ToArray();
         foreach (var m in gone) UnityEngine.Object.DestroyImmediate(m);
         return gone.Length;
+    }
+
+    // A single synchronous Apply can touch Size, Reach, etc. several times.
+    // Keep just one writable generation for this rig until that Apply ends.
+    internal sealed class LayoutEdit : IDisposable
+    {
+        internal readonly Transform rig;
+        internal string folder;
+        internal Action<string> prepare;
+        readonly LayoutEdit previous;
+        internal LayoutEdit(Transform rig)
+        {
+            this.rig = rig;
+            previous = editing;
+            editing = this;
+        }
+        public void Dispose() => editing = previous;
+    }
+    static LayoutEdit editing;
+
+    // The other scene may be closed. Give just the toggles we will edit fresh
+    // files, starting from their live references (possibly from different edits).
+    internal static string EditClips(Transform rig, string menu, params string[] names)
+    {
+        if (PortalInstaller.EditProblem(rig) is string problem) throw new InvalidOperationException(problem);
+        var work = PortalInstaller.WorkFolder(rig.parent.gameObject);
+        if (work == null) throw new InvalidOperationException("Can't find the portal files. Restore the Generated folder from a backup.");
+        var batch = editing?.rig == rig ? editing : null;
+        if (batch?.folder != null) return batch.folder;
+        var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(work, "Clips"));
+        if (string.IsNullOrEmpty(folder)) throw new InvalidOperationException("Can't create a clip folder. Check that the Generated folder is writable.");
+        // The saved VRCFury path still identifies a missing asset after a menu rename.
+        var actions = Clips(rig.parent.gameObject).Select(x => (x.host, x.wrapper, x.clip,
+            path: x.clip ? AssetDatabase.GetAssetPath(x.clip) :
+                (x.wrapper.GetType().GetField("id")?.GetValue(x.wrapper) as string)?.Split('|').Last() ?? "")).ToList();
+        var assign = new List<Action>();
+        foreach (var name in names)
+        {
+            var label = menu + "/" + (name switch { "PortalOn" => "Portal On", "PlaceB" => "Place B (left hand)", _ => name });
+            // Prefer the rig's own actions. A moved toggle can still be identified by its generated clip.
+            var generated = actions.Where(x => x.path.StartsWith(work + "/", StringComparison.Ordinal)
+                && x.path.EndsWith("/" + name + ".anim", StringComparison.Ordinal)).ToList();
+            var matches = generated.Where(x => x.host.transform.IsChildOf(rig)).ToList();
+            if (matches.Count == 0) matches = generated;
+            if (matches.Count == 0) matches = actions.Where(x => x.host.transform.IsChildOf(rig) && FuryName(x.host) == label)
+                .OrderByDescending(x => x.clip != null).Take(1).ToList();
+            if (matches.Count == 0 && (name == "Arrows" || name == "Size") && !HasToggle(rig.gameObject, label)) continue;
+            // A toggle the user deleted still has its clip in the folder. New exits copy their values from it.
+            var source = matches.Count > 0 ? matches[0].clip : AssetDatabase.FindAssets(name + " t:AnimationClip", new[] { work })
+                .Select(AssetDatabase.GUIDToAssetPath).Where(f => f.EndsWith("/" + name + ".anim", StringComparison.Ordinal) && !f.StartsWith(folder + "/", StringComparison.Ordinal))
+                .OrderByDescending(System.IO.File.GetLastWriteTimeUtc).Select(AssetDatabase.LoadAssetAtPath<AnimationClip>).FirstOrDefault(c => c);
+            if (!source || matches.Any(x => x.clip != source))
+                throw new InvalidOperationException($"Check the animation clip for {label}. Echo needs one working clip.");
+            var copy = UnityEngine.Object.Instantiate(source);
+            copy.name = source.name;
+            AssetDatabase.CreateAsset(copy, $"{folder}/{name}.anim");
+            if (!EditorUtility.IsPersistent(copy)) throw new InvalidOperationException($"Couldn't save {name}. Check that the Generated folder is writable.");
+            foreach (var x in matches) assign.Add(() => SetClip(x.host, x.wrapper, copy));
+        }
+        batch?.prepare(folder);
+        foreach (var set in assign) set();
+        if (batch != null) batch.folder = folder;
+        return folder;
     }
 
     // drops curves on removed objects (exact path, or anything under a path ending in "/") from the rig clips in a folder
@@ -199,17 +280,10 @@ public static class PortalMenu
         clip = new AnimationClip { name = name };
         fill(clip);
         AssetDatabase.CreateAsset(clip, path);
+        if (!EditorUtility.IsPersistent(clip)) throw new InvalidOperationException($"Couldn't save {path}.");
         return clip;
     }
 
     static void Set(AnimationClip c, string path, Type type, string prop, float v) =>
         AnimationUtility.SetEditorCurve(c, EditorCurveBinding.FloatCurve(path, type, prop), AnimationCurve.Constant(0, 1f / 60f, v));
-
-    static void EnsureFolder(string path)
-    {
-        if (AssetDatabase.IsValidFolder(path)) return;
-        var parent = System.IO.Path.GetDirectoryName(path).Replace('\\', '/');
-        EnsureFolder(parent);
-        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(path));
-    }
 }

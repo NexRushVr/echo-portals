@@ -38,8 +38,7 @@ public static class PortalGuard
             problems.Add("Echo Portals is on this avatar, but none of its meshes is set up as a portal body (no mesh has the portal's " +
                 "FrameA as root bone), so nothing would be cut. Either nothing could be cut when it was installed (the portal needs " +
                 $"{PortalShaders.Names} on the parts that go through), or a prefab revert / re-imported avatar put the original root bones back. " +
-                "Select the avatar, choose Tools > Echo Portals > Remove from selected avatar, then Install again: the installer " +
-                "says which shaders it can't cut.");
+                PortalInstaller.OutfitHelp);
         // its own try: if it can't run, the other checks still do
         List<string> stuck;
         try { stuck = StuckToggles(avatar, out var unreadable); if (unreadable.Count > 0) Debug.LogWarning("[Echo Portals] pre-check couldn't read these menu toggles (newer VRCFury?), not checked: " + string.Join(", ", unreadable)); }
@@ -242,6 +241,7 @@ public sealed class PortalGuardBuild : IVRCSDKPreprocessAvatarCallback
     public bool OnPreprocessAvatar(GameObject avatar)
     {
         if (!avatar.transform.Find(PortalBuilder.RigName)) return true;
+        PortalInstaller.BeginBuild(avatar);
         try { PortalLegacy.UpgradeInPlace(avatar, building: true); }
         catch (PortalLegacy.RestoreFailed e) { PortalLog.Failed("install material upgrade", e); return false; }
         catch (Exception e) { Debug.LogWarning("[Echo Portals] Couldn't prepare or back up the install materials. Echo will try build copies later in the build. " + e.Message); }

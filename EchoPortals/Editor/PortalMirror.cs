@@ -181,6 +181,26 @@ public static partial class PortalMirror
         return string.Join("\n", lines.Take(8)) + (lines.Count > 8 ? $"\n[Portal] {lines.Count - 8} more parts affected." : "");
     }
 
+    static readonly Dictionary<SkinnedMeshRenderer, PortalInstaller.Rest> installed = new();
+
+    internal static void ReadRest(Transform rig, List<SkinnedMeshRenderer> wearers)
+    {
+        installed.Clear();
+        var root = rig.parent;
+        var states = PortalInstaller.Resting(root.gameObject);
+        if (states == null || states.Count == 0) return;
+        var byPath = states.Where(s => s?.path != null).ToLookup(s => s.path);
+        foreach (var w in wearers)
+        {
+            var rows = byPath[AnimationUtility.CalculateTransformPath(w.transform, root)];
+            if (rows.Count() != 1) continue;
+            var rest = rows.First();
+            if ((rest.active != w.gameObject.activeSelf || rest.enabled != (w.enabled && PortalBuilder.ActiveUnder(w.transform.parent, root))) &&
+                PortalRigid.Unique(w.transform, root))
+                installed[w] = rest;
+        }
+    }
+
     static VRCAvatarDescriptor failedPreview;
 
     internal static void PrepareGates(VRCAvatarDescriptor d, Transform rig)
@@ -248,11 +268,15 @@ public static partial class PortalMirror
             string wp = P(w.transform);
             // The old loop handled a body path directly, otherwise only the first Find match.
             var flat = new List<string>();
+            bool parentAnimated = false;
             for (var t = w.transform.parent; t && t != root; t = t.parent)
             {
                 string path = P(t);
-                if (writers.Contains((path, true)) && !skinPaths.Contains(path) && (unique || root.Find(path) == t)) flat.Add(path);
+                if (!writers.Contains((path, true))) continue;
+                parentAnimated = true;
+                if (!skinPaths.Contains(path) && (unique || root.Find(path) == t)) flat.Add(path);
             }
+            var now = (w.gameObject.activeSelf, enabled: w.enabled && PortalBuilder.ActiveUnder(w.transform.parent, root));
             foreach (var c in copies[w])
             {
                 var leaf = c.transform;
@@ -262,6 +286,14 @@ public static partial class PortalMirror
                 bool Independent(bool active) => writers[(old, active)].Any(x => !writers[(wp, active)].Any(y =>
                     x.clip == y.clip && x.binding.type == y.binding.type &&
                     AnimationUtility.GetEditorCurve(x.clip, x.binding).keys.SequenceEqual(AnimationUtility.GetEditorCurve(y.clip, y.binding).keys)));
+                if (!preview && unique && !ambiguous.Contains(c) && !parentAnimated && installed.TryGetValue(w, out var rest) &&
+                    now != (rest.active, rest.enabled) && (c.gameObject.activeSelf, c.enabled) == (rest.active, rest.enabled) &&
+                    !writers.Contains((wp, true)) && !writers.Contains((wp, false)) && !writers.Contains((old, true)) && !writers.Contains((old, false)))
+                {
+                    c.gameObject.SetActive(now.activeSelf);
+                    c.enabled = now.enabled;
+                    continue;
+                }
                 if (!hidden && parents.Count == 0 && !writers.Contains((wp, true)) && !writers.Contains((wp, false)) &&
                     !writers.Contains((old, true)) && !writers.Contains((old, false))) continue;
                 if (Independent(true) || Independent(false))

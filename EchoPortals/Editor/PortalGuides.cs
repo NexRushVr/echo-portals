@@ -19,8 +19,9 @@ public static class PortalGuides
         PortalPaths.Ensure(Folder);
         var path = $"{Folder}/{name}.mat";
         var m = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (!m) { m = new Material(Shader.Find("PortalLab/Ring")); AssetDatabase.CreateAsset(m, path); }
-        m.shader = Shader.Find("PortalLab/Ring");
+        if (m) return m;
+        m = new Material(Shader.Find("PortalLab/Ring"));
+        AssetDatabase.CreateAsset(m, path);
         m.SetColor("_Color", col); m.SetFloat("_Level", level ? 1 : 0);
         EditorUtility.SetDirty(m);
         return m;
@@ -198,7 +199,7 @@ public static class PortalGuides
             n++;
             if (remove && list.Count == 0)
             {
-                try { Object.DestroyImmediate(c); continue; }
+                try { UnityEngine.Object.DestroyImmediate(c); continue; }
                 catch (System.Exception) { }   // part of a prefab: keep the empty link
             }
             EditorUtility.SetDirty(c);

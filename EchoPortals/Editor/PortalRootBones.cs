@@ -87,12 +87,10 @@ public static class PortalRootBones
         return null;
     }
 
-    internal static void RestoreWhole(GameObject avatar, Transform rig)
+    internal static void BeginGuard(GameObject avatar)
     {
-        ReadMarker(rig);
-        recordedCopies = null; // a second play-mode build can reuse the same avatar
-        PortalSwapBuild.Begin();
-        PortalInstaller.RestoreWhole(avatar, rig);
+        ReadMarker(avatar.transform.Find(PortalBuilder.RigName));
+        recordedCopies = null;
     }
 
     public static void Record(GameObject avatar)
@@ -126,6 +124,7 @@ public static class PortalRootBones
         var wearers = bodies.Where(b => b.frame.name == "FrameA" && !b.r.transform.IsChildOf(rig)).Select(b => b.r).ToList();
         var containers = PortalExits.Copies(rig);
         recordedCopies = PortalBuilder.CopiesByWearer(containers, wearers, root);
+        PortalMirror.ReadRest(rig, wearers);
         if (!marked)
         {
             var retired = PortalInstaller.RetirePuppets(rig, containers, recordedCopies);
@@ -134,11 +133,13 @@ public static class PortalRootBones
         foreach (var b in bodies) recordedMesh[b.r] = b.mesh;
         building = true;
         if (PortalRigid.HasSelection(rig)) PortalRigid.Capture(rig);
-        // copies whose wearer isn't a portal body in the scene any more (a prefab revert, a re-imported outfit, a hand edit)
         var orphans = OrphanCopies(avatar);
         if (orphans.Count > 0)
             Warn("WARNING: these copies have no portal body on your avatar any more, so their part of you is never cut: " +
                  string.Join("; ", orphans) + ". Remove Echo Portals from the avatar and install it again.");
+        var added = PortalInstaller.NewParts(avatar, rig, planning: false);
+        if (added.Count > 0)
+            Warn("These parts need portal copies. " + string.Join(", ", added.Select(s => P(s.transform, root))) + ". " + PortalInstaller.OutfitHelp);
     }
 
     internal static void RegisterLate(GameObject avatar, SkinnedMeshRenderer wearer, List<SkinnedMeshRenderer> copies)
@@ -165,6 +166,8 @@ public static class PortalRootBones
         var wearers = skins.Where(s => IsFrame(s.rootBone, rig) && s.rootBone.name == "FrameA").ToList();
         var pairs = PortalBuilder.CopyPairs(copyRoot, wearers, root);
         var paired = new HashSet<SkinnedMeshRenderer>(pairs.Values);
+        if (Current(root) && recordedCopies != null)
+            paired.UnionWith(recordedCopies.Values.SelectMany(cs => cs)); // includes wearers merged during the build
         foreach (var c in copyRoot.Cast<Transform>().Select(PortalBuilder.CopySkin))
         {
             if (!c || paired.Contains(c)) continue;
@@ -175,7 +178,7 @@ public static class PortalRootBones
             var named = wearers.Where(s => c.name == s.name || c.name.StartsWith(s.name + " (", StringComparison.Ordinal)).ToList();
             var unpaired = named.FirstOrDefault(s => !pairs.ContainsKey(s));
             list.Add(was ? $"'{c.name}' (your '{P(was.transform, root)}' has root bone '{(was.rootBone ? was.rootBone.name : "none")}', not FrameA)"
-                   : unpaired ? $"'{c.name}' (your '{P(unpaired.transform, root)}' has that name but can't be matched to it: rename it or its parents back to what they were at install)"
+                   : unpaired ? $"'{c.name}' (check the mesh on '{P(unpaired.transform, root)}')"
                    : named.Count > 0 ? $"'{c.name}' (the mesh it was made for is gone; or, if a parent was renamed, it was made for your '{P(named[0].transform, root)}', which now uses another copy of that name)"
                    : $"'{c.name}' (no mesh of that name found)");
         }
@@ -221,12 +224,10 @@ public static class PortalRootBones
     {
         var tagged = lost.Where(b => b.editorOnly).ToList();
         if (tagged.Count > 0)
-            Warn($"WARNING: these portal parts are tagged EditorOnly, so the build ({when}) removed them, but their copies still " +
-                 $"ship: {string.Join(", ", tagged.Select(b => b.path))}. Untag them, or remove Echo Portals and install it again.");
+            Warn($"WARNING: The build removed these EditorOnly parts. {string.Join(", ", tagged.Select(b => b.path))}. Remove the tag to keep them.");
         var other = lost.Where(b => !b.editorOnly).ToList();
         if (other.Count > 0)
-            Warn($"WARNING: {when}, another tool removed or merged these portal renderers, so they aren't cut and their copies may " +
-                 $"stay visible: {string.Join(", ", other.Select(b => b.path))}. Mesh-merging optimizers aren't supported on portal parts.");
+            Warn($"WARNING: Another tool removed or merged these parts {when}. {string.Join(", ", other.Select(b => b.path))}. Turn off mesh merging for them.");
     }
 
     // the build is over (PortalLog.End: the last build callback, or an Echo step that stopped it): the recorded pairs are
@@ -335,10 +336,12 @@ public sealed class PortalRootBonesRecord : IVRCSDKPreprocessAvatarCallback
             Debug.LogWarning($"[Portal] The '{rig.name}' object is scaled in your scene. This build uses scale 1. To change the rings, use Size in the menu.");
             rig.localScale = Vector3.one;
         }
-        try { PortalRootBones.RestoreWhole(avatar, rig); }
+        try { PortalInstaller.RestoreWhole(avatar, rig); }
         catch (Exception e) { PortalLog.Failed("restoring rigid parts", e); return false; }
         try { PortalRootBones.Record(avatar); }
         catch (Exception e) { Debug.LogWarning("[Portal] WARNING: couldn't record the portal renderers: " + e.Message); }
+        try { PortalInstaller.MatchMaterialReferences(avatar); }
+        catch (Exception e) { Debug.LogWarning("[Portal] Check your material switches in Play Mode. Echo couldn't match them: " + e.Message); }
         return true;
     }
 }
@@ -352,6 +355,8 @@ public sealed class PortalRootBonesAfterNdmf : IVRCSDKPreprocessAvatarCallback
         if (!avatar.transform.Find(PortalBuilder.RigName)) return true;
         try { PortalRootBones.AfterNdmf(avatar); }
         catch (Exception e) { Debug.LogWarning("[Portal] WARNING: couldn't check the portal renderers after NDMF: " + e.Message); }
+        try { PortalSize.RebindForBuild(avatar); }
+        catch (Exception e) { Debug.LogWarning("[Portal] Check Size and Full portaling in Play Mode. Echo couldn't update the outfit paths: " + e.Message); }
         // without a decision the mirror decides by name at 99800, as before
         try { PortalRootBones.DecideLinks(avatar); }
         catch (Exception e) { Debug.LogWarning("[Portal] WARNING: couldn't check the face links: " + e.Message); }

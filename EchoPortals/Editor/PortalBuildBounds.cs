@@ -72,7 +72,7 @@ public sealed class PortalBuildBounds : IVRCSDKPreprocessAvatarCallback
             if (unhidden.Count > 0)
             {
                 PortalLog.Failed("full portaling", new Exception($"Echo can't hide these materials on your avatar because their shaders weren't patched: " +
-                    $"{string.Join(", ", unhidden)}. Unlock and re-lock them, or turn full portaling off in Tools > Echo Portals > Planner."));
+                    $"{string.Join(", ", unhidden)}. Unlock and re-lock them, or turn full portaling off in {PortalPlanner.MenuPath}."));
                 return false;
             }
         }
@@ -81,13 +81,13 @@ public sealed class PortalBuildBounds : IVRCSDKPreprocessAvatarCallback
         int dropped = PortalSps.DropIfOver(contacts, receivers);
         if (dropped > 0) contacts = avatar.GetComponentsInChildren<VRC.Dynamics.ContactBase>(true).Length;
         int writers = receivers.Length - dropped;
-        UnityEditor.EditorPrefs.SetString(PortalPlanner.BuildKey(avatar), $"{cons}|{contacts}|{PortalExits.BodyCopies(rig)}|{PortalRigid.AddedConstraints(avatar)}|{(PortalFull.Installed(rig) ? avatar.GetComponentsInChildren<VRC.Dynamics.ContactBase>(true).Count(k => k.name == "PortalBodyProbe" || k.name == "FullSense") : 0)}|{System.DateTime.Now:yyyy-MM-dd HH:mm}" +
+        if (PortalInstaller.PlannerKey(avatar) is string key) UnityEditor.EditorPrefs.SetString(key, $"{cons}|{contacts}|{PortalExits.BodyCopies(rig)}|{PortalRigid.AddedConstraints(avatar)}|{(PortalFull.Installed(rig) ? avatar.GetComponentsInChildren<VRC.Dynamics.ContactBase>(true).Count(k => k.name == "PortalBodyProbe" || k.name == "FullSense") : 0)}|{System.DateTime.Now:yyyy-MM-dd HH:mm}" +
             (optional + skipped + writers > 0 ? $"|{optional}|{skipped}" : "") + (writers > 0 ? $"|{writers}" : ""));
         if (cons > 2000 || contacts > 256)
         {
             PortalLog.Failed("VRChat limits", new Exception($"Your avatar has {cons} constraints (VRChat allows 2,000) and {contacts} contacts (allows 256). " +
-                (cons > 2000 ? "Remove extra exits or the clone in Tools > Echo Portals > Planner. " : "") +
-                (contacts > 256 ? "Turn full portaling off in the Planner if you use it, or remove contacts (SPS sockets, touch toys) from the avatar." : "")));
+                (cons > 2000 ? "Remove extra exits or the clone in " + PortalPlanner.MenuPath + ". " : "") +
+                (contacts > 256 ? "Turn full portaling off in " + PortalPlanner.MenuPath + " if you use it, or remove contacts (SPS sockets, touch toys) from the avatar." : "")));
             return false;
         }
         return true;

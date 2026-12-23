@@ -114,7 +114,7 @@ public static class PortalBuilder
     // wearer portal body -> its copy renderer in one copy container (an exit's, clone's, twin's or reverse copy's "Copy").
     // During a build the pairs recorded before any tool ran are used (PortalRootBones.Record: MA Bone Proxy can't break
     // them). Otherwise by name: the qualified name first, then the plain name if the wearer shares the copy's mesh, then
-    // an unclaimed copy of that name and mesh, then the plain name whatever the mesh (a build tool gave the wearer and its
+    // an unclaimed copy of that name and mesh, then the plain name unless another mesh match exists (a build tool gave the wearer and its
     // copy different meshes). Ties (two copies of one prefab: same name, same mesh, one parent renamed after install) go
     // in hierarchy order, the order the installer made the copies in: the first wearer gets the first copy.
     // A copy belongs to one wearer only; anything still unmatched is left out (the check reports it).
@@ -126,8 +126,7 @@ public static class PortalBuilder
         var order = new Dictionary<SkinnedMeshRenderer, int>();
         foreach (var s in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) order[s] = order.Count;
         var list = wearers.Where(w => w).Distinct().OrderBy(w => order.TryGetValue(w, out var i) ? i : int.MaxValue).ToList();
-        // Before Record, legacy rigs must pair in the original hierarchy order, clones included.
-        // After Record their copies are retired. Never let them claim a second copy via fallback.
+        // Pair unmarked legacy puppets once, before Record retires their copies.
         var recorded = PortalRootBones.RecordedCopies(root);
         if (recorded != null || PortalRootBones.Marked(root.Find(RigName)))
             list.RemoveAll(w => EchoPuppet(w.transform, root));
@@ -147,10 +146,18 @@ public static class PortalBuilder
         // Match a literal child name, never interpret a slash as a path into another copy.
         var free = copyRoot.Cast<Transform>().Select(CopySkin).Where(c => c).ToList();
         SkinnedMeshRenderer At(string n) => free.FirstOrDefault(c => c.name == n && !claimed.Contains(c));
+        // A renamed Shirt may now occupy Coat's path. Don't take Coat if either
+        // mesh still has a possible match, even on a renderer off FrameA.
+        var rig = root.Find(RigName);
+        bool original = PortalInstaller.PublicCopies(root);
+        bool Compatible(SkinnedMeshRenderer w, SkinnedMeshRenderer c) =>
+            original || w.sharedMesh == c.sharedMesh ||
+            !(w.sharedMesh && free.Any(x => x.sharedMesh == w.sharedMesh)) &&
+            !(c.sharedMesh && order.Keys.Any(x => (!rig || !x.transform.IsChildOf(rig)) && x.sharedMesh == c.sharedMesh));
         foreach (var w in list.Where(w => !pairs.ContainsKey(w)))
         {
             var c = At(QualifiedName(w.transform, root));
-            if (c && claimed.Add(c)) pairs[w] = c;
+            if (c && Compatible(w, c) && claimed.Add(c)) pairs[w] = c;
         }
         // the plain-named copy: to the (first) unmatched wearer of that name that shares its mesh
         foreach (var g in list.Where(w => !pairs.ContainsKey(w)).GroupBy(w => w.name))
@@ -171,7 +178,7 @@ public static class PortalBuilder
         {
             if (g.Count() != 1) continue;
             var c = At(g.Key);
-            if (c && claimed.Add(c)) pairs[g.First()] = c;
+            if (c && Compatible(g.First(), c) && claimed.Add(c)) pairs[g.First()] = c;
         }
         return pairs;
     }
@@ -231,10 +238,11 @@ public static class PortalBuilder
 
         // materials: cut-capable copies
         PortalThry.ValidateIfPresent();
-        EnsureFolder(matFolder);
+        PortalPaths.Ensure(matFolder);
         var copies = new Dictionary<Material, Material>();
         Material PortalMat(Material m) => PortalMatCopy(m, matFolder, copies);
 
+        var toy = Toys(root.transform, installing: true);
         var skins = CandidateSkins(root).OrderBy(Whole).ToList();
         bool marked = root.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Puppet" && EchoPuppet(t, root.transform));
         bool onlyBoneless = false;
@@ -247,12 +255,12 @@ public static class PortalBuilder
             {
                 if (portalSkins.Count > 0) break;
                 onlyBoneless = true;
-                var cant = skins.Where(x => Whole(x) && !IsSpsPlug(x.transform, root.transform))
+                var cant = skins.Where(x => Whole(x) && !toy(x))
                     .SelectMany(x => x.sharedMaterials).Where(m => m).Distinct().Select(PortalPoiyomi.CantLock).FirstOrDefault(w => w != null);
                 if (cant != null) throw new InvalidOperationException(cant);
             }
             // copies are found by name (mirror, check, swaps): a second skin with the same name gets a qualified copy name
-            if (IsSpsPlug(s.transform, root.transform)) { report.AppendLine($"skip {s.name}: SPS toy (the build sends it through the portal together with its plug)"); continue; }
+            if (toy(s)) { report.AppendLine($"skip {s.name}: SPS toy (the build sends it through the portal together with its plug)"); continue; }
             ReportUnsupported(report, s);
             var mats = s.sharedMaterials.Select(PortalMat).ToArray();
             if (!mats.Any(m => m)) { report.AppendLine($"skip {s.name}: no slot can be cut"); continue; }
@@ -263,6 +271,11 @@ public static class PortalBuilder
             if (!puppet && copyName != s.name) report.AppendLine($"{AnimationUtility.CalculateTransformPath(s.transform, root.transform)}: another skin is already called '{s.name}', so its copy is '{copyName}'");
             var odd = s.sharedMaterials.Where(m => m && !copies[m]).ToArray();
             if (odd.Length > 0) report.AppendLine($"{s.name}: {odd.Length} slot(s) stay uncut on the wearer and hidden on the copy: " + string.Join(", ", odd.Select(m => m.name)));
+            // A shared wearer material can be copied normally. An exit's Hidden fallback
+            // survives conversion, and an unconverted cut would stay on the wearer.
+            var stale = s.sharedMaterials.Where((m, i) => PortalInstaller.GeneratedMaterial(m) &&
+                PortalShaders.Cut(m) is { } cut && (!mats[i] || cut.Inverted(m) && m.GetTag("VRCFallback", false) == "Hidden")).FirstOrDefault();
+            if (stale) throw new InvalidOperationException($"Put the original material back on '{s.name}' in place of '{stale.name}' before installing.");
             AlignSdf(s, mats, root.transform, sdf, report);
             portalSkins.Add((s, mats, copyName));
         }
@@ -412,17 +425,23 @@ public static class PortalBuilder
             .Where(c => !c.sharedMesh && c.forceRenderingOff).Select(c => AnimationUtility.CalculateTransformPath(c.transform, root)));
     }
     // ... minus SPS toys, which stay normal skins on the wearer
-    internal static IEnumerable<SkinnedMeshRenderer> BodySkins(GameObject root) => CandidateSkins(root).Where(s => !Whole(s) && !IsSpsPlug(s.transform, root.transform));
+    internal static IEnumerable<SkinnedMeshRenderer> BodySkins(GameObject root, bool installing = true)
+    {
+        var toy = Toys(root.transform, installing);
+        return CandidateSkins(root).Where(s => !Whole(s) && !toy(s));
+    }
 
     // Planner lists even unsupported parts. Keep the shorter list for install and check warnings.
     internal static List<MeshRenderer> RigidParts(GameObject root, bool all = false)
     {
         var rig = root.transform.Find(RigName);
+        var toy = all ? null : Toys(root.transform);
         return root.GetComponentsInChildren<MeshRenderer>(true).Where(r => !(rig && r.transform.IsChildOf(rig)) && !EditorOnly(r.transform)
-            && r.GetComponent<MeshFilter>() is MeshFilter f && f && f.sharedMesh && (all || !IsSpsPlug(r.transform, root.transform)
+            && r.GetComponent<MeshFilter>() is MeshFilter f && f && f.sharedMesh && (all || !toy(r)
             && r.sharedMaterials.Any(m => PortalShaders.Named(m) != null))).ToList();
     }
 
+    // Keep the public 0.2.10 candidate set intact. No plug reference or bone can enlarge it.
     internal static bool IsSpsPlug(Transform t, Transform root)
     {
         if (SpsPlug == null) return false;
@@ -430,6 +449,29 @@ public static class PortalBuilder
         // the plug often sits in the toy's own armature next to the mesh (Toy/Armature/.../Haptic Plug + Toy/Mesh)
         var scope = t.parent && t.parent != root ? t.parent : t;
         return scope.GetComponentsInChildren(SpsPlug, true).Length > 0;
+    }
+
+    internal static bool SupportedBody(Material m) => m && m.shader && (PortalShaders.LilToon.Recognizes(m) ||
+        PortalPoiyomi.Locked(m) && PortalShaders.Poiyomi.Recognizes(m) ||
+        PortalShaders.Poiyomi.CanCut(m, new CutContext(CutStage.Body, m)));
+
+    // Only Install and Planner subtract independent siblings. Build repair keeps the public rule.
+    internal static Func<Renderer, bool> Toys(Transform root, bool installing = false)
+    {
+        var plugs = SpsPlug == null ? Array.Empty<Component>() : root.GetComponentsInChildren(SpsPlug, true);
+        if (plugs.Length == 0) return _ => false;
+        var usesPlugBones = installing ? PortalSps.PlugBoneTest(root, plugs) : null;
+        var configured = new HashSet<Renderer>();
+        if (installing)
+            foreach (var p in plugs)
+                if (SpsPlug.GetField("autoRenderer")?.GetValue(p) is not true &&
+                    SpsPlug.GetField("configureTpsMesh")?.GetValue(p) is IEnumerable<Renderer> meshes)
+                    configured.UnionWith(meshes);
+        bool Independent(Renderer r) => r is SkinnedMeshRenderer s && !Whole(s)
+            && !plugs.Any(p => p.transform != root && s.transform.IsChildOf(p.transform))
+            && !configured.Contains(s) && !PortalSps.BakeName(s.name) && !PortalSps.BakeName(s.sharedMesh.name)
+            && !usesPlugBones(s) && s.sharedMaterials.Any(SupportedBody);
+        return r => IsSpsPlug(r.transform, root) && !(installing && Independent(r));
     }
 
     // copy of a skin bone under the copied skeleton. Bones under the avatar's hips mirror their path; bones of a separate
@@ -508,9 +550,10 @@ public static class PortalBuilder
         var copyRoot = exits[0].Find("Copy");
         foreach (var e in exits) if (!e.Find($"Flip/{hips.name}")) throw new InvalidOperationException($"copied hips not found under {e.name}/Flip");
         PortalThry.ValidateIfPresent();
-        EnsureFolder(matFolder);
+        PortalPaths.Ensure(matFolder);
         var copies = new Dictionary<Material, Material>();
         bool EditorOnly(Transform t) { for (var x = t; x; x = x.parent) if (x.CompareTag("EditorOnly")) return true; return false; }
+        var toy = Toys(root.transform);
         bool marked = PortalRootBones.Marked(rig);
         var taken = new HashSet<string>(copyRoot.Cast<Transform>().Select(t => t.name));
         var add = new List<(SkinnedMeshRenderer skin, Material[] mats, string copyName)>();
@@ -520,7 +563,7 @@ public static class PortalBuilder
             if (!s.sharedMesh || s.transform.IsChildOf(rig) || EditorOnly(s.transform) || s.rootBone == frameA || Whole(s)) continue;
             var path = AnimationUtility.CalculateTransformPath(s.transform, root.transform);
             if (names != null && !names.Contains(s.name) && !names.Contains(path)) continue;
-            if (IsSpsPlug(s.transform, root.transform)) { report.AppendLine($"skip {s.name}: SPS toy (the build sends it through the portal together with its plug)"); continue; }
+            if (toy(s)) { report.AppendLine($"skip {s.name}: SPS toy (the build sends it through the portal together with its plug)"); continue; }
             // an existing copy keeps its name; a second skin with a taken name gets a qualified copy name
             bool puppet = marked && EchoPuppet(s.transform, root.transform);
             var copyName = puppet ? null : NewCopyName(s, root.transform, taken);
@@ -566,20 +609,18 @@ public static class PortalBuilder
     }
 
     // the copy body needs its own materials: same look, but outside the ring it is hidden (the wearer is shown there)
-    static readonly Dictionary<Material, Material> copyVariants = new Dictionary<Material, Material>();
-
     public static Material CopyVariant(Material wearer)
     {
-        if (copyVariants.TryGetValue(wearer, out var v) && v) return v;
         var src = AssetDatabase.GetAssetPath(wearer);
         var folder = System.IO.Path.GetDirectoryName(src).Replace('\\', '/') + "/Copy";
         var path = $"{folder}/{System.IO.Path.GetFileName(src)}";
         var backend = PortalShaders.ForInstall(wearer);
+        var v = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (v) return v; // another scene may be using it
+        if (!PortalShaders.CopyForInstall(backend, wearer, src, path)) return Nothing();
         v = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (!PortalShaders.CopyForInstall(backend, wearer, src, path, v)) return Nothing();
-        if (!v) v = AssetDatabase.LoadAssetAtPath<Material>(path);
         backend.MakeCopyVariant(wearer, v, atBuild: false);
-        return copyVariants[wearer] = v;
+        return v;
     }
 
     // fix-up for a rig built before copy variants existed
@@ -655,8 +696,8 @@ public static class PortalBuilder
         Source(c, hand);
         c.FreezeToWorld = true;
         var ring = new GameObject("Ring", typeof(MeshFilter), typeof(MeshRenderer));
-        ring.GetComponent<MeshFilter>().sharedMesh = PortalRing.Mesh();
         ring.transform.SetParent(p, false);
+        ring.GetComponent<MeshFilter>().sharedMesh = PortalRing.Mesh();
         // A = cyan, B = orange, so you can tell them apart
         // material is an asset with the level gauge (PortalGuides); in-scene materials may not survive the upload
         ring.GetComponent<Renderer>().sharedMaterial = PortalGuides.RingMat(name);
@@ -673,14 +714,6 @@ public static class PortalBuilder
     static void Source(VRCConstraintBase c, Transform src) => c.Sources.Add(new VRCConstraintSource(src, 1f, Vector3.zero, Vector3.zero));
 
     static Transform Child(Transform p, string n) { var t = new GameObject(n).transform; t.SetParent(p, false); return t; }
-
-    static void EnsureFolder(string path)
-    {
-        if (AssetDatabase.IsValidFolder(path)) return;
-        var parent = System.IO.Path.GetDirectoryName(path).Replace('\\', '/');
-        EnsureFolder(parent);
-        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(path));
-    }
 
     static string Safe(string s) => string.Concat(s.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
 }

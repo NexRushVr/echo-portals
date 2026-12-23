@@ -50,12 +50,40 @@ public static class PortalSps
     static bool IsPlug(Transform t) => Baked(t, "BakedSpsPlug");
     internal static bool IsBake(Transform t) => IsSocket(t) || IsPlug(t);
 
-    internal static bool PlugSkin(SkinnedMeshRenderer w, Transform[] bones, Transform hips, Transform root, Transform[] bakes)
+    internal static Func<SkinnedMeshRenderer, Transform[], bool> PlugTest(Transform hips, Transform root, Transform[] bakes)
     {
-        var plugs = bakes.Where(IsPlug);
-        return PortalBuilder.IsSpsPlug(w.transform, root) || SpsTargets(plugs).Contains(w)
+        var plugs = bakes.Where(IsPlug).ToArray();
+        var targets = SpsTargets(plugs);
+        var toy = PortalBuilder.Toys(root);
+        return (w, bones) => toy(w) || targets.Contains(w)
             || w.sharedMaterials.Any(m => m && (m.HasProperty("_SPS_Bake") || PortalLilToon.SpsPatched(m) || PortalPoiyomi.BinarySps(m)))
             || plugs.Any(p => !hips.IsChildOf(p.parent) && bones.Any(b => b && b.IsChildOf(p.parent)));
+    }
+
+    internal static bool BakeName(string name) =>
+        name.IndexOf("SPS", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        name.IndexOf("AutoRig", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    internal static Func<SkinnedMeshRenderer, bool> PlugBoneTest(Transform root, Component[] plugs)
+    {
+        // Automatic selection can climb from a plug to the toy's weighted base.
+        // Clothing can share humanoid parents, but must also follow a bone outside the chain.
+        var parents = new HashSet<Transform>();
+        foreach (var p in plugs)
+            for (var t = p.transform.parent; t; t = t.parent) parents.Add(t);
+        var humanoid = new HashSet<Transform>();
+        var anim = root.GetComponent<Animator>();
+        if (anim && anim.isHuman)
+            foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                if (b != HumanBodyBones.LastBone && anim.GetBoneTransform(b) is Transform t) humanoid.Add(t);
+
+        return s =>
+        {
+            var bones = Weighted(s);
+            var auto = s.transform.Cast<Transform>().Where(t => Baked(t, "SpsAutoRig")).ToArray();
+            return bones.All(parents.Contains) || bones.Any(b => parents.Contains(b) && !humanoid.Contains(b)
+                || auto.Any(b.IsChildOf) || plugs.Any(p => b.IsChildOf(p.transform)));
+        };
     }
 
     // the bones that move at least one vertex (all of them for a mesh play mode can't read)

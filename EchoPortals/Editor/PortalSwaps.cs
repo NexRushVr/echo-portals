@@ -12,14 +12,27 @@ using UnityEngine;
 // Swaps anywhere else (VRCFury Toggles, the avatar's own FX, other tools) are converted at build time by PortalSwapBuild.
 public static class PortalSwaps
 {
-    // set per Apply: where the controller copies and the swapped-in portal materials go
-    static string Folder;
-    static string MatFolder;
-
-    public static string Apply(GameObject root, string matFolder, string swapFolder)
+    // The wearer paths are stable across a layout edit. Copy controllers and
+    // their external motions now. Bind the new exits only once they exist.
+    internal static Dictionary<AnimatorController, AnimatorController> Prepare(GameObject root, Transform rig, string swaps)
     {
-        PortalThry.ValidateIfPresent();
-        Folder = swapFolder; MatFolder = matFolder + "/Swap";
+        var wearer = PortalBuilder.ByPath(root.transform, PortalBuilder.Wearers(root.transform, rig));
+        var result = new Dictionary<AnimatorController, AnimatorController>();
+        foreach (var ctrl in PortalInstaller.FullControllers(root).Select(x => x.ctrl).OfType<AnimatorController>().Distinct())
+            if (ctrl && ctrl.animationClips.Any(c => c && SwapBindings(c, wearer).Any()))
+            {
+                if (result.Count == 0) PortalThry.ValidateIfPresent();
+                result[ctrl] = CloneController(ctrl, $"{swaps}/{Safe(ctrl.name)}.controller", wearer);
+            }
+        return result;
+    }
+
+    public static string Apply(GameObject root, string matFolder, string swapFolder,
+        Dictionary<AnimatorController, AnimatorController> prepared = null)
+    {
+        if (swapFolder == null) return ""; // Planner applies once after all layout edits
+        var wearerMats = new Dictionary<Material, Material>();
+        var variants = new Dictionary<Material, Material>();
         var log = new System.Text.StringBuilder();
         var unsupported = new HashSet<string>();
         var rig = root.transform.Find(PortalBuilder.RigName);
@@ -29,63 +42,55 @@ public static class PortalSwaps
         // wearer portal bodies by avatar path
         var bodies = PortalBuilder.Wearers(root.transform, rig);
         var wearer = PortalBuilder.ByPath(root.transform, bodies);
-        var pairsIn = copyRoots.Distinct().ToDictionary(c => c, c => PortalBuilder.CopyPairs(c, bodies, root.transform));
+        var pairsIn = copyRoots.Distinct().Select(c => PortalBuilder.CopyPairs(c, bodies, root.transform)).ToList();
 
-        var vfType = Type.GetType("VF.Model.VRCFury, VRCFury");
-        foreach (var comp in root.GetComponentsInChildren(vfType, true))
+        // Never reuse a controller from a different Apply. The other avatar
+        // can be in a closed scene and the source motions may have changed.
+        prepared ??= Prepare(root, rig, swapFolder);
+        var paths = pairsIn.SelectMany(p => p.Values).Distinct()
+            .ToDictionary(c => c, c => AnimationUtility.CalculateTransformPath(c.transform, root.transform));
+        foreach (var conversion in prepared)
         {
-            var so = new SerializedObject(comp);
-            var content = so.FindProperty("content");
-            if (content == null || !content.managedReferenceFullTypename.EndsWith("FullController")) continue;
-            var list = content.FindPropertyRelative("controllers");
-            for (int i = 0; i < list.arraySize; i++)
+            var ctrl = conversion.Key;
+            var clone = conversion.Value;
+            bool isClone = AssetDatabase.GetAssetPath(ctrl).StartsWith(swapFolder + "/", StringComparison.Ordinal);
+            var path = AssetDatabase.GetAssetPath(clone);
+            int keys = 0, copyCurves = 0;
+            foreach (var clip in clone.animationClips.Distinct())
             {
-                var wrap = list.GetArrayElementAtIndex(i).FindPropertyRelative("controller");
-                var objRef = wrap.FindPropertyRelative("objRef");
-                var ctrl = objRef.objectReferenceValue as AnimatorController;
-                if (!ctrl) continue;
-                if (!ctrl.animationClips.Any(c => SwapBindings(c, wearer).Any())) continue;
-                // already our portal copy (an earlier install): update it in place, so bodies added since then get their
-                // swaps converted too (e.g. a second hairstyle in the same hair controller)
-                bool isClone = AssetDatabase.GetAssetPath(ctrl).StartsWith(Folder, StringComparison.Ordinal);
-                int clips = 0;
-                var clone = isClone ? ctrl : CloneController(ctrl, out clips);
-                int keys = 0, copyCurves = 0;
-                foreach (var clip in clone.animationClips.Distinct())
-                    foreach (var b in SwapBindings(clip, wearer).ToArray())
+                if (!clip || AssetDatabase.GetAssetPath(clip) != path) continue;
+                // Drop copy keys for removed exits, clones and Full before rebuilding the active pairs.
+                if (isClone)
+                    foreach (var old in AnimationUtility.GetObjectReferenceCurveBindings(clip).Where(b =>
+                        b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal) &&
+                        b.path.StartsWith(PortalBuilder.RigName + "/", StringComparison.Ordinal) && !root.transform.Find(b.path)).ToArray())
+                        AnimationUtility.SetObjectReferenceCurve(clip, old, null);
+                foreach (var b in SwapBindings(clip, wearer).ToArray())
+                {
+                    var skin = wearer[b.path];
+                    var frames = AnimationUtility.GetObjectReferenceCurve(clip, b);
+                    foreach (var k in frames)
+                        if (k.value is Material m && PortalShaders.LilToon.Unsupported(m) && unsupported.Add(m.shader.name))
+                            log.AppendLine($"WARNING {skin.name}: lilToon variant {m.shader.name} in a swap can't be cut yet");
+                    var wear = frames.Select(k => new ObjectReferenceKeyframe { time = k.time, value = Wearer(k.value as Material, matFolder, wearerMats) ?? k.value }).ToArray();
+                    AnimationUtility.SetObjectReferenceCurve(clip, b, wear);
+                    keys += wear.Length;
+                    var cf = wear.Select(k => new ObjectReferenceKeyframe { time = k.time, value = CopyOf(k.value as Material, variants) }).ToArray();
+                    var wl = wear.Select(k => new ObjectReferenceKeyframe { time = k.time, value = k.value is Material wm && PortalShaders.Named(wm) == null ? PortalBuilder.Nothing() : k.value }).ToArray();
+                    foreach (var pairs in pairsIn)
                     {
-                        var skin = wearer[b.path];
-                        var frames = AnimationUtility.GetObjectReferenceCurve(clip, b);
-                        foreach (var k in frames)
-                            if (k.value is Material m && PortalShaders.LilToon.Unsupported(m) && unsupported.Add(m.shader.name))
-                                log.AppendLine($"WARNING {skin.name}: lilToon variant {m.shader.name} in a swap can't be cut yet");
-                        var wear = frames.Select(k => new ObjectReferenceKeyframe { time = k.time, value = Wearer(k.value as Material) ?? k.value }).ToArray();
-                        AnimationUtility.SetObjectReferenceCurve(clip, b, wear);
-                        keys += wear.Length;
-                        var cf = wear.Select(k => new ObjectReferenceKeyframe { time = k.time, value = CopyOf(k.value as Material) }).ToArray();
-                        foreach (var copyRoot in copyRoots)   // every exit's copy (phase 4a) + clone bodies / clone exits (4b)
-                        {
-                            // paired by name: a qualified "Back (Hair B)" next to a plain "Back"
-                            var copy = pairsIn[copyRoot].TryGetValue(skin, out var cr) ? cr.transform : null;
-                            if (!copy) continue;
-                            // a clone body / the full-portaling twin is cut like the wearer: it wears the wearer's portal materials
-                            // (copy variants live in a "Copy" folder), so its swaps keep the wearer's materials too
-                            var csk = copy.GetComponent<SkinnedMeshRenderer>();
-                            bool wearerLike = csk && wearerBodies.Any(t => csk.transform.IsChildOf(t));   // the twin and clone bodies wear your materials
-                            var cb = EditorCurveBinding.PPtrCurve(AnimationUtility.CalculateTransformPath(copy, root.transform), typeof(SkinnedMeshRenderer), b.propertyName);
-                            // wearer-like bodies keep your materials, except slots the portal can't cut (blank there, like the body itself)
-                            var wl = wear.Select(k => new ObjectReferenceKeyframe { time = k.time, value = k.value is Material wm && PortalShaders.Named(wm) == null ? PortalBuilder.Nothing() : k.value }).ToArray();
-                            AnimationUtility.SetObjectReferenceCurve(clip, cb, wearerLike ? wl : cf);
-                            copyCurves++;
-                        }
+                        if (!pairs.TryGetValue(skin, out var copy)) continue;
+                        var cb = EditorCurveBinding.PPtrCurve(paths[copy], typeof(SkinnedMeshRenderer), b.propertyName);
+                        AnimationUtility.SetObjectReferenceCurve(clip, cb, wearerBodies.Any(copy.transform.IsChildOf) ? wl : cf);
+                        copyCurves++;
                     }
-                var path = AssetDatabase.GetAssetPath(clone);
-                objRef.objectReferenceValue = clone;
-                wrap.FindPropertyRelative("id").stringValue = AssetDatabase.AssetPathToGUID(path) + "|" + path;
-                so.ApplyModifiedPropertiesWithoutUndo();
-                log.AppendLine($"{comp.name}: {ctrl.name} -> {path} ({clips} clips, {keys} swap keys to portal materials, {copyCurves} copy curves)");
+                }
             }
+            log.AppendLine($"{ctrl.name} -> {path} ({clone.animationClips.Length} clips, {keys} swap keys to portal materials, {copyCurves} copy curves)");
         }
+        foreach (var (comp, _, slot, source) in PortalInstaller.FullControllers(root))
+            if (source is AnimatorController ctrl && prepared.TryGetValue(ctrl, out var clone))
+                PortalInstaller.AssignController(comp, slot, clone);
         AssetDatabase.SaveAssets();
         return log.Length == 0 ? "no material swaps on portal bodies" : log.ToString();
     }
@@ -93,28 +98,42 @@ public static class PortalSwaps
     static IEnumerable<EditorCurveBinding> SwapBindings(AnimationClip clip, Dictionary<string, SkinnedMeshRenderer> wearer) =>
         AnimationUtility.GetObjectReferenceCurveBindings(clip).Where(b => b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal) && wearer.ContainsKey(b.path));
 
+    static string Revision(Material source)
+    {
+        var path = AssetDatabase.GetAssetPath(source);
+        if (string.IsNullOrEmpty(path)) return Guid.NewGuid().ToString("N").Substring(0, 16);
+        AssetDatabase.TryGetGUIDAndLocalFileIdentifier(source, out string guid, out long local);
+        return Hash128.Compute($"{guid}:{local}:{AssetDatabase.GetAssetDependencyHash(path)}").ToString().Substring(0, 16);
+    }
+
     // portal (cut) version of a swapped-in material; null = can't be cut (stencil / custom shader): the wearer keeps it
-    static readonly Dictionary<Material, Material> wearerMats = new Dictionary<Material, Material>();
-    static Material Wearer(Material m)
+    static Material Wearer(Material m, string matFolder, Dictionary<Material, Material> wearerMats)
     {
         if (!m || PortalShaders.LilToon.Unsupported(m)) return null;
         var src = AssetDatabase.GetAssetPath(m);
-        if (PortalShaders.Cut(m) != null) return m;
-        if (wearerMats.TryGetValue(m, out var c) && (c || ReferenceEquals(c, null))) return c;   // a destroyed cache entry is re-made
-        c = null;
+        if (wearerMats.TryGetValue(m, out var c)) return c;
+        // An old cached key can still point into another install. Bring its
+        // already-cut appearance along when making this avatar's next copy.
+        bool cut = PortalShaders.Cut(m) != null;
+        if (cut && (!src.StartsWith(PortalPaths.Generated + "/", StringComparison.Ordinal)
+            || src.StartsWith(matFolder + "/", StringComparison.Ordinal))) return m;
+        var swap = matFolder + "/Swap";
         // a material inside a model file (FBX) has no .mat of its own: named after the material, copied in memory
         bool own = src.EndsWith(".mat", StringComparison.OrdinalIgnoreCase);
         var guid = AssetDatabase.AssetPathToGUID(src);
-        var path = $"{MatFolder}/{(own ? System.IO.Path.GetFileNameWithoutExtension(src) : string.Concat(m.name.Split(System.IO.Path.GetInvalidFileNameChars())))} {(guid.Length >= 6 ? guid.Substring(0, 6) : "mem")}.mat";   // guid: two sources with one name
+        var name = own ? System.IO.Path.GetFileNameWithoutExtension(src) : Safe(m.name);
+        var path = $"{swap}/{name} {(guid.Length >= 6 ? guid.Substring(0, 6) : "mem")}-{Revision(m)}.mat";
         var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (existing) c = existing;
+        if (existing && PortalShaders.Cut(existing) != null) c = existing;
         else
         {
+            PortalPaths.Ensure(swap);
+            path = AssetDatabase.GenerateUniqueAssetPath(path);
             var backend = PortalShaders.ForInstall(m);
             if (PortalShaders.CopyForInstall(backend, m, own ? src : null, path))
             {
                 c = AssetDatabase.LoadAssetAtPath<Material>(path);
-                if (!PortalShaders.TryEnableCut(backend, c, new CutContext(CutStage.InstallSwap, m)))
+                if (!cut && !PortalShaders.TryEnableCut(backend, c, new CutContext(CutStage.InstallSwap, m)))
                 { AssetDatabase.DeleteAsset(path); c = null; }
             }
         }
@@ -122,37 +141,34 @@ public static class PortalSwaps
     }
 
     // what the copy body shows for a swapped-in material: its copy variant, or nothing if it can't be cut
-    static Material CopyOf(Material wearerMat)
+    static Material CopyOf(Material wearerMat, Dictionary<Material, Material> variants)
     {
+        if (!wearerMat) return PortalBuilder.Nothing();
+        if (variants.TryGetValue(wearerMat, out var copy)) return copy;
         var backend = PortalShaders.Cut(wearerMat);
-        if (backend != null)
-            return backend.Inverted(wearerMat, checkProperty: false) ? wearerMat : PortalBuilder.CopyVariant(wearerMat);
-        return PortalBuilder.Nothing();
+        return variants[wearerMat] = backend == null ? PortalBuilder.Nothing() :
+            backend.Inverted(wearerMat, checkProperty: false) ? wearerMat : PortalBuilder.CopyVariant(wearerMat);
     }
 
     // controller copy whose states / blend trees use copied clips (the originals stay untouched)
-    static AnimatorController CloneController(AnimatorController src, out int clipCount)
+    static AnimatorController CloneController(AnimatorController src, string target,
+        Dictionary<string, SkinnedMeshRenderer> wearer)
     {
-        EnsureFolder(Folder);
         var srcPath = AssetDatabase.GetAssetPath(src);
-        var name = $"{src.name} (portal {AssetDatabase.AssetPathToGUID(srcPath).Substring(0, 6)})";   // guid: two controllers with one name
-        var path = $"{Folder}/{name}.controller";
-        // shared by every scene that uses it: reuse, never recreate (a new asset = new GUID = broken references elsewhere) -
-        // unless the source controller was edited after the clone was made: then a fresh clone next to it
-        var existing = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
-        if (existing && System.IO.File.GetLastWriteTimeUtc(path) >= System.IO.File.GetLastWriteTimeUtc(srcPath)) { clipCount = 0; return existing; }
-        if (existing) { path = AssetDatabase.GenerateUniqueAssetPath(path); name = System.IO.Path.GetFileNameWithoutExtension(path); }
-        var clipFolder = $"{Folder}/{name} clips";
-        if (!AssetDatabase.IsValidFolder(clipFolder)) AssetDatabase.CreateFolder(Folder, name + " clips");
-        AssetDatabase.CopyAsset(srcPath, path);
+        PortalPaths.Ensure(System.IO.Path.GetDirectoryName(target).Replace('\\', '/'));
+        var path = AssetDatabase.GenerateUniqueAssetPath(target);
+        if (!AssetDatabase.CopyAsset(srcPath, path))
+            throw new InvalidOperationException($"Couldn't copy {src.name}. Check that the Generated folder is writable.");
         var ctrl = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
         var map = new Dictionary<AnimationClip, AnimationClip>();
         AnimationClip Clip(AnimationClip c)
         {
-            if (!c) return c;
+            // Embedded clips come along with CopyAsset. Store changed external motions
+            // as sub-assets so a wardrobe controller doesn't create hundreds of files.
+            if (!c || AssetDatabase.GetAssetPath(c) == path || !SwapBindings(c, wearer).Any()) return c;
             if (map.TryGetValue(c, out var n)) return n;
             n = UnityEngine.Object.Instantiate(c); n.name = c.name;
-            AssetDatabase.CreateAsset(n, AssetDatabase.GenerateUniqueAssetPath($"{clipFolder}/{Safe(c.name)}.anim"));
+            AssetDatabase.AddObjectToAsset(n, ctrl);
             return map[c] = n;
         }
         var trees = new Dictionary<BlendTree, BlendTree>();
@@ -167,7 +183,7 @@ public static class PortalSwaps
                 if (AssetDatabase.GetAssetPath(t) != path)
                 {
                     w = UnityEngine.Object.Instantiate(t); w.name = t.name;
-                    AssetDatabase.CreateAsset(w, AssetDatabase.GenerateUniqueAssetPath($"{clipFolder}/{Safe(t.name)}.asset"));
+                    AssetDatabase.AddObjectToAsset(w, ctrl);
                 }
                 trees[t] = w;
                 var ch = w.children;
@@ -179,16 +195,9 @@ public static class PortalSwaps
         }
         PortalBuildClips.RewireController(ctrl, M);
         EditorUtility.SetDirty(ctrl);
-        clipCount = map.Count;
+        if (ctrl.animationClips.Any(c => c && SwapBindings(c, wearer).Any() && AssetDatabase.GetAssetPath(c) != path))
+            throw new InvalidOperationException($"Couldn't copy all swap clips for {src.name}.");
         return ctrl;
-    }
-
-    static void EnsureFolder(string path)
-    {
-        if (AssetDatabase.IsValidFolder(path)) return;
-        var parent = System.IO.Path.GetDirectoryName(path).Replace('\\', '/');
-        EnsureFolder(parent);
-        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(path));
     }
 
     static string Safe(string s) => string.Concat(s.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));

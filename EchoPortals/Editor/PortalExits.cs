@@ -43,6 +43,7 @@ public static class PortalExits
         var pB = rig.Find("PortalB"); var sB = rig.Find("SpotB") ?? throw new InvalidOperationException("run PortalDirection first (spots)");
         var hips = root.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips);
         string P(Transform t) => AnimationUtility.CalculateTransformPath(t, root.transform);
+        clipFolder = PortalMenu.EditClips(rig, menu, "PortalOn", "Reach", "Upright", "Arrows", "Size");
         AnimationClip Load(string name) => AssetDatabase.LoadAssetAtPath<AnimationClip>($"{clipFolder}/{name}.anim") ?? throw new InvalidOperationException($"clip {clipFolder}/{name}.anim not found");
         var portalOn = Load("PortalOn"); var reach = Load("Reach"); var upright = Load("Upright");
         var arrows = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{clipFolder}/Arrows.anim");   // older installs have no Arrows toggle
@@ -111,31 +112,39 @@ public static class PortalExits
     {
         var rig = root.transform.Find(PortalBuilder.RigName);
         var done = new List<string>();
+        var work = System.IO.Path.GetDirectoryName(clipFolder).Replace('\\', '/');
         foreach (var e in All(rig).Skip(1))
         {
             int i = int.Parse(e.name.Substring("PortalB".Length));
             var spot = rig.Find("SpotB" + i);
             // older 4a installs hosted "Place B<i>" on the exit itself: move it to the spot
-            var vf = Type.GetType("VF.Model.VRCFury, VRCFury");
-            foreach (var c in e.GetComponents(vf)) UnityEngine.Object.DestroyImmediate(c);
-            var place = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{clipFolder}/PlaceB{i}.anim");
-            if (place && !PortalMenu.HasToggle(spot.gameObject, $"{menu}/Place B{i} (left hand)")) PortalMenu.AddToggle(spot.gameObject, $"{menu}/Place B{i} (left hand)", place);
-            var show = PortalMenu.Clip(clipFolder, "Exit" + i, c => AnimationUtility.SetEditorCurve(c,
-                EditorCurveBinding.FloatCurve(AnimationUtility.CalculateTransformPath(e, root.transform), typeof(GameObject), "m_IsActive"), AnimationCurve.Constant(0, 1f / 60f, 1)));
+            var label = $"{menu}/Place B{i} (left hand)";
+            var old = PortalMenu.Clips(e.gameObject).FirstOrDefault(x => x.host.transform == e && x.clip &&
+                PortalMenu.FuryName(x.host) == label && PortalMenu.SingleClipToggle(x.host) &&
+                AssetDatabase.GetAssetPath(x.clip) == $"{work}/Clips/PlaceB{i}.anim");
+            var place = old.clip ?? AssetDatabase.LoadAssetAtPath<AnimationClip>($"{clipFolder}/PlaceB{i}.anim");
+            if (place && !PortalMenu.HasToggle(spot.gameObject, label)) PortalMenu.AddToggle(spot.gameObject, label, place);
+            if (old.host && PortalMenu.ToggleClip(spot.gameObject, label) == old.clip) UnityEngine.Object.DestroyImmediate(old.host);
             e.gameObject.SetActive(false);
-            if (!PortalMenu.HasToggle(rig.gameObject, $"{menu}/Exit {i}")) PortalMenu.AddToggle(rig.gameObject, $"{menu}/Exit {i}", show, defaultOn: false, saved: true);
-            done.Add($"Exit {i}");
+            if (!PortalMenu.HasToggle(rig.gameObject, $"{menu}/Exit {i}"))
+            {
+                var show = PortalMenu.Clip(clipFolder, "Exit" + i, c => AnimationUtility.SetEditorCurve(c,
+                    EditorCurveBinding.FloatCurve(AnimationUtility.CalculateTransformPath(e, root.transform), typeof(GameObject), "m_IsActive"), AnimationCurve.Constant(0, 1f / 60f, 1)));
+                PortalMenu.AddToggle(rig.gameObject, $"{menu}/Exit {i}", show, defaultOn: false, saved: true);
+            }
+            done.Add($"Turn on {menu} > Exit {i}, then use {menu} > Place B{i} (left hand).");
         }
         return done.Count == 0 ? "no extra exits" : "toggles (default off, saved): " + string.Join(", ", done);
     }
 
     // back down to `keep` orange exits (1 = just PortalB): deletes PortalB<i> / SpotB<i> above it, their curves in the rig
-    // clips and their "Exit <i>" toggles. The PlaceB<i> / Exit<i> clip files stay (reused if the exit is added again).
+    // clips and their "Exit <i>" toggles. The PlaceB<i> / Exit<i> clip files stay for other scenes.
     public static string RemoveExtra(GameObject root, int keep, string clipFolder, string menu = "Portal")
     {
         var rig = root.transform.Find(PortalBuilder.RigName) ?? throw new InvalidOperationException("no portal rig");
         var gone = All(rig).Skip(Math.Max(1, keep)).ToList();
         if (gone.Count == 0) return "no extra exits to remove";
+        clipFolder = PortalMenu.EditClips(rig, menu, "PortalOn", "Reach", "Upright", "Arrows", "Size");
         var names = gone.Select(g => g.name).ToList();
         var paths = new List<string>();
         foreach (var e in gone)
@@ -153,15 +162,7 @@ public static class PortalExits
             }
             UnityEngine.Object.DestroyImmediate(e.gameObject);
         }
-        bool Gone(string p) => paths.Any(x => x.EndsWith("/") ? p.StartsWith(x, StringComparison.Ordinal) : p == x);
-        int curves = 0;
-        foreach (var n in new[] { "PortalOn", "Reach", "Upright", "Arrows", "Size" })
-        {
-            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{clipFolder}/{n}.anim");
-            if (!clip) continue;
-            foreach (var b in AnimationUtility.GetCurveBindings(clip).Where(b => Gone(b.path)).ToArray()) { AnimationUtility.SetEditorCurve(clip, b, null); curves++; }
-            EditorUtility.SetDirty(clip);
-        }
+        int curves = PortalMenu.DropCurves(clipFolder, paths);
         AssetDatabase.SaveAssets();
         return $"removed {string.Join(", ", names)} ({curves} rig clip curves)";
     }

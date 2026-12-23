@@ -4,10 +4,47 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.11
+
+Twelve fixes for avatars you change after installing Echo Portals. Tested in Unity, not in VRChat yet.
+
+**On your next build**
+
+- Modular Avatar Material Swap can use a part's original material again. Echo leaves a slot alone if a Material Setter also controls it, a target is missing or the match is unclear. Unlock the Poiyomi materials you swap to.
+- If you move an outfit folder, Size and Full portaling can follow the part. Its old path must be gone and its name must still identify just one part.
+- On new installs the copy follows clothes you switch on or off in Unity, including their parent folders. Animations and changes you made on the copy still take priority.
+- Deleted a jacket? On new installs Echo hides its old copy at build time when it can tell the jacket is gone. It warns you about uncertain matches. On older installs it warns you and keeps the copy.
+
+**In the Unity Editor**
+
+- Edited a portal material on your avatar? Use **Tools > Echo Portals > Refresh portal copies**. Pick the slots and click **Refresh**. This makes new exit materials, including the clone's exit. Undo puts the old assignments back. The new files stay.
+- You can change the exits, clone or full portaling on a duplicate without rewriting the other avatar's clips or swap controllers. A change to a base prefab still affects its instances.
+- Remove checks for a portal rig and tells you about missing originals before you continue. See [Remove](#remove) for recovery.
+- Planner estimates how many synced bits the avatar and Echo use. It says **at least** when it can't count everything.
+
+**When you install**
+
+- Two avatars with the same name get separate install records. You can rename either avatar later.
+- Echo makes fresh copies of VRCFury Full Controllers with material swaps. Changes to the original animations carry over when you install again.
+- Each install gets its own swap materials, even if another avatar uses the same originals.
+- A shirt can go through the portal even when an SPS plug shares its folder. Echo checks which meshes and bones belong to the plug.
+
+### Changed your outfit?
+
+Open **Tools > Echo Portals > Planner (what fits, what it costs)** and click **Check outfit changes**.
+It lists added and missing parts and changed meshes. For these changes, clothes skipped beside an SPS plug,
+or edits to the original materials or menu swaps, follow [Remove + Install](#remove--install).
+Refresh only copies the materials currently on the wearer. It doesn't rebuild meshes or menu animations.
+Older installs need Remove + Install to get an install ID and to remember which clothes were on at install.
+
+### Earlier versions
+
 **New in v0.2.10**: four fixes for avatars that also have Echo Easy clones ([known limits](#known-limits)). **New in v0.2.9**: with SPS 3 (VRCFury 1.1543 and newer) avatars build again when the plug is part of a Poiyomi body, and the plug bends at the orange exit too. Outfits with both a Modular Avatar Mesh Cutter and a Bone Proxy no longer stretch on the copy. When Echo stops an upload, a window now says why and what to do. Several SPS problems with toys and sockets are fixed ([known limits](#known-limits)), and the portal copy has the right size when your avatar's *Armature* object is scaled. Tested in Unity, not in VRChat yet. **New in v0.2.8**: helmets, weapons and other parts outside your avatar's main skeleton follow on the portal copy, you can send rigid parts such as glasses, horns or a rifle magazine through the portal, and skinned parts without bones no longer disappear from you (with rare exceptions that the build log names). All of this was tested in Unity, not in VRChat yet. **New in v0.2.6**: Poiyomi gets Echo's own portal cut instead of Poiyomi's Dissolve, so your own Dissolve effects keep working and Echo no longer changes your materials' render mode or draw order; the portal copy also follows skeleton changes made by build tools such as Marshmallow PB, and outfits attached by Modular Avatar with renamed, extra or fitted bones. It also fixes the blue portal not cutting your own body and the portal not switching off on some avatars with SPS. Works with Poiyomi and lilToon (with a cyan edge glow on the cut), including avatars that mix both, outfits, hair and ears attached by Modular Avatar, and SPS. See [Which version should I use?](#which-version-should-i-use) and [what has been tested](https://github.com/NexRushVr/echo-portals/blob/main/STATUS.md). Coming from v0.2.4 or older? Read [Updating from 0.2.5 or older](#updating-from-025-or-older) first.
 This is still an early prototype. Back up your project before you install.
 
 ![The two rings with their in/out arrows and level gauges](https://raw.githubusercontent.com/NexRushVr/echo-portals/main/docs/rings.png)
+
+**Going back to an older version?** [Remove Echo Portals with v0.2.11 first](#going-back-to-an-older-version). Older versions may miss the install record or restore another avatar's materials.
 
 ## What it does
 
@@ -38,10 +75,11 @@ This is still an early prototype. Back up your project before you install.
 - **Full portaling, the way back too** (*Tools > Echo Portals > Add full portaling (the way back too)*): with the
   *Full portaling* toggle on, push a hand, your head or your whole body into the orange ring and it comes out of the
   blue one. One ring works at a time: while you're in the orange ring, it wins. Only on you, not on the clone.
-- **Planner** (*Tools > Echo Portals > Planner (what fits, what it costs)*): shows what your avatar has now (orange
-  exits, clone, full portaling), what each would cost in constraints, contacts and body copies against VRChat's
-  limits, and why something doesn't fit. Plan a different setup there and apply it: it removes and adds the parts
-  for you, after asking before it deletes anything.
+- **Planner** (*Tools > Echo Portals > Planner (what fits, what it costs)*) shows your exits, clone and full portaling.
+  It estimates constraints, contacts, body copies and synced bits. Above 256 bits VRCFury can compress the settings
+  with a small sync delay. If compression is off or the settings still don't fit, the upload stops.
+  Check the cost before you click **Apply**. Echo asks before removing parts. Layout changes can't be undone, so save the scene first.
+  You can also check outfit changes and refresh portal copies here. On an inherited prefab, edit the layout on the base prefab.
 - **Menu:** Portal On, Place A, Place B, Reach, Size, Swap direction, Upright (keep the rings standing straight), Window,
   Arrows (show or hide the in/out arrows), Clone view; Exit 2..4 and Place B2..B4 if added; Clone 1 (Clone on, Place
   clone, Place its blue, Place its orange) if added; Full portaling if added.
@@ -71,15 +109,15 @@ so far.
 We repeated some of these tests on v0.2.7 and v0.2.8;
 [STATUS.md](https://github.com/NexRushVr/echo-portals/blob/main/STATUS.md) has the details.
 
-**Remove + Install**
+### Remove + Install
 
-1. Back up your project. Save any renderer, material or VRCFury Full Controller changes you made since installing Echo.
-   Remove restores the recorded renderer settings and material and controller assignments. Reapply any changes you want
-   to keep after Remove, before Install.
-2. Check that the avatar has the same name as when you installed Echo. If it was renamed, name it back first.
-   Otherwise Remove can't find its record and doesn't put the materials back.
-3. Select the avatar and run *Tools > Echo Portals > Remove from selected avatar*, then *Install on selected avatar*.
-4. If you had extra exits, the clone or full portaling, add them again. Then build and upload.
+1. Back up your project. Note the exits, placement, menu defaults and rigid parts you use. Save your edits to generated
+   materials, controllers and clips separately. Move anything you added under *Portal* out of it before Remove.
+2. Only for installs made before v0.2.11, give the avatar its original name so Remove can find the record.
+3. Select the avatar and choose *Tools > Echo Portals > Remove from selected avatar*. Check the restored settings.
+   Put back any changes you want to keep on your meshes, materials and original Full Controllers.
+4. Choose *Install on selected avatar*. Add your extra exits, clone and full portaling again. Tick your rigid parts again.
+   Redo placement and menu changes. Test the outfit in Play Mode.
 
 On fitted outfits this can add many constraints: one shirt in our test added about 230 per body copy. An avatar with
 extra exits or the clone could go over VRChat's limit of 2,000. The build then stops and says so; remove an extra exit
@@ -157,8 +195,9 @@ remove Echo Portals from the avatar and install it again.
    (for example if every material uses lilToon Lite), the installer stops, adds nothing to the avatar and lists the
    shaders it found.
 
-Everything the installer creates goes into `Assets/EchoPortals/Generated/<avatar name>`. Before it changes anything
-it saves `install-record.json` there, so it can be removed again.
+Each new install gets a folder under `Assets/EchoPortals/Generated/EP-<GUID>`. The letters and numbers identify
+the install. Keep its `install-record.json` and the original materials and controllers. Older installs use
+`Generated/<avatar name>`. A duplicate still shares the original install until you remove and install again.
 
 ## Check before uploading
 
@@ -186,7 +225,7 @@ starts with `[Portal]` or `[Echo Portals]` and nothing is uploaded. That happens
   World* unticked) are reset on the build copy, with a warning;
 - your Poiyomi version's shader code isn't recognised (the build log names the program it couldn't cut);
 - a portal material from 0.2.5 or older reached the shader step without the upgrade (another tool added it late):
-  use **Tools > Echo Portals > Upgrade materials**;
+  use **Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older)**;
 - a supported material fails to convert on a portal part or in a menu animation. Check the named slot and
   use a supported Poiyomi or lilToon material there.
 - one of your own animations couldn't be pointed at the build copy;
@@ -220,15 +259,30 @@ and take private details out before you post it in public.
 
 ## Remove
 
-Choose **Tools > Echo Portals > Remove from selected avatar**. It puts every renderer and VRCFury Full Controller
-back the way the install record says, and deletes the portal rig. Remove restores the
-recorded renderer settings and material and controller assignments. It finds the record by the avatar's name: if you
-renamed the avatar, name it back first. The files in
-`Assets/EchoPortals/Generated/<avatar name>` stay. Delete that folder yourself if you don't install again
-(installing again without deleting it works, but leaves numbered material copies behind).
+Choose **Tools > Echo Portals > Remove from selected avatar**. Echo restores the recorded renderer settings,
+materials and VRCFury Full Controllers, then removes the portal rig. Installs made before v0.2.11 use the
+avatar's original name to find the record. If you renamed the avatar, name it back first. New installs have
+their own ID. Keep the files in `Assets/EchoPortals/Generated` because other avatars may still use them.
+
+Remove keeps any replacement Full Controller you assigned after installation.
+If *Portal* is missing, Remove finds the record by the avatar's name, or by the Echo materials and controllers it still uses.
+In the second case it lists the slots it would restore and asks first.
 
 To install again, remove it first: **Install on selected avatar** refuses an avatar that already has Echo Portals.
-Add extra orange exits, the clone or full portaling again afterwards if you had them.
+Remove deletes everything under *Portal*. You can't undo it. A replacement mesh with no Echo material is left
+alone when Echo can tell the mesh changed. Check the Console for its name.
+
+If Echo can't read the record, cancel and restore the files from a backup. **Remove rig only** is a last resort.
+It removes the rig without restoring your materials or controllers. Check Root Bone, Probe Anchor and bounds
+on each affected mesh. Put your originals back before installing again. See [Remove + Install](#remove--install).
+
+### Going back to an older version
+
+1. Back up the project and save any edits to generated materials separately. Keep the locked shaders and the `Generated` folder.
+2. With v0.2.11 still installed, select each avatar and choose **Tools > Echo Portals > Remove from selected avatar**.
+   For installs made before v0.2.11, use the avatar's original name. Check the restored materials and controllers, then save the scenes and prefabs.
+3. Switch the package to the older version before entering Play Mode or building. Install Echo Portals again on each avatar.
+   This also applies to 0.2.5 and earlier. To recover an entire old setup instead, open a separate project backup from before the upgrade.
 
 ## About Poiyomi
 
@@ -260,7 +314,7 @@ Some files are left as they were, for example materials already patched for SPS,
 properties, and Echo materials you took from another avatar's install (shared hair, for example). Echo
 upgrades copies of these materials during the build. It warns ("may still fade out") if an animation may still use a value
 from the old portal cut. It can't see every case. If a part fades out, or is named there,
-select the avatar in edit mode and run **Tools > Echo Portals > Upgrade materials** once. If that doesn't help, install
+select the avatar in edit mode and run **Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older)** once. If that doesn't help, install
 Echo Portals again on this avatar.
 
 **Check those materials on your avatar in play mode** (the build log names them). For its own copy, the build uses the
@@ -276,16 +330,6 @@ If you swapped two such materials between parts yourself, check them after the u
 If an original is missing, the build turns off Dissolve only on the build copy. The menu command turns it off in the
 install files, keeps the other settings and lists the affected materials. Menu swap copies made from a material without
 its own file (their names end in `mem`) stay as they are in the install; the build turns off Dissolve on its copies.
-
-To return to 0.2.5 or older, switch the package back **before** you enter play mode or build again. Otherwise this
-version upgrades the restored files again. Keep the same install and **do not delete the locked shaders** the backups need.
-
-1. Close Unity. Save a separate copy of any later material edits you want to keep.
-2. Installed through VCC or ALCOM: switch Echo Portals to the older version there. Installed with the `.unitypackage` or
-   copied folders: delete `Editor` and `Shaders` in `Assets/EchoPortals`. **Keep `Generated`.**
-3. Copy the backed-up `.mat` files to their matching paths, starting with the newest backup and working back to the first
-   one this version made. Keep the existing `.meta` files.
-4. Open Unity. If you deleted the two folders in step 2, import the older `.unitypackage` (or copy its folders in) now.
 
 Poiyomi extras that Thry can't lock (Fake Shadow, StencilInvis, MasterScanner) stay
 uncut, as in older versions: you keep them, the copy shows nothing there (the build log and the check name them). A Poiyomi body
@@ -419,8 +463,8 @@ To send parts through:
   since installing is caught, and a link from an older install that would find the wrong mesh is left out of the
   build (installing again removes it). Renames and moves made later in the build, by VRCFury itself (Armature Link,
   or making same-named siblings unique), aren't seen: in that rare case a copy can get neither.
-- Installing again without deleting `Generated/<avatar name>` leaves numbered material copies behind. They work, but
-  they're clutter.
+- Installing again keeps the whole previous install folder. Other scenes and prefabs may still need it.
+  Layout changes and Refresh can also leave earlier clips, controllers and materials in the project.
 - Something far behind the blue ring along its axis counts as "through" even if it never went through the ring: the
   cut can't know how a part got there. Don't aim the blue ring at yourself from across the room.
 - On the clone, eyes, lashes and mouth parts can still float in place when the clone's head goes through its own blue

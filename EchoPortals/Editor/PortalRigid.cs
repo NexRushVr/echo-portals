@@ -14,7 +14,7 @@ internal sealed class PortalRigid
     const string Settings = "Echo Rigid Parts";
     const string Size = "material." + PortalShaderPatch.SizeProp;
     internal const string Description = "Rigid parts are parts without bones (plain meshes such as a halo, glasses or bangles).";
-    internal const string Help = Description + " To send them through the portal: Tools > Echo Portals > Planner, click Show rigid parts (if shown), tick them and click Apply.";
+    internal const string Help = Description + " To send them through the portal: " + PortalPlanner.MenuPath + ", click Show rigid parts (if shown), tick them and click Apply.";
     readonly Transform root, rig, hips, selectors;
     readonly List<Part> parts = new();
     readonly Dictionary<Material, string> tested = new();
@@ -95,6 +95,7 @@ internal sealed class PortalRigid
         if (!parts.Any(p => p.selected)) return;
         var folder = new GameObject(Settings).transform;
         folder.SetParent(rig, false);
+        Undo.RegisterCreatedObjectUndo(folder.gameObject, "Select rigid portal parts");
         folder.gameObject.SetActive(false);
         foreach (var p in parts.Where(p => p.selected))
         {
@@ -103,7 +104,6 @@ internal sealed class PortalRigid
             mark.transform.SetParent(folder, false);
             mark.AddComponent<MeshFilter>().sharedMesh = p.mesh;
         }
-        Undo.RegisterCreatedObjectUndo(folder.gameObject, "Select rigid portal parts");
     }
 
     PortalRigid(Transform rig, bool planning)
@@ -114,6 +114,7 @@ internal sealed class PortalRigid
         var anim = root.GetComponent<Animator>();
         hips = anim && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
         var saved = Saved(rig).ToList();
+        var toy = ToyTest(planning);
         var installed = planning ? PortalInstaller.PreviewWhole(rig) : new();
         foreach (var r in PortalBuilder.RigidParts(root.gameObject, all: true).Cast<Renderer>()
             .Concat(PortalBuilder.WholeParts(root.gameObject, rig)).Concat(installed.Keys))
@@ -135,7 +136,7 @@ internal sealed class PortalRigid
                     p.pivot = original.pivot;
                     p.previewMats = original.mats;
                 }
-                p.reason = Geometry(p);
+                p.reason = Geometry(p, toy);
                 if (!planning && p.reason == null)
                     for (var t = r.transform; t != root; t = t.parent) p.original.Add(P(t), t);
             }
@@ -168,7 +169,14 @@ internal sealed class PortalRigid
         return t == root;
     }
 
-    string Geometry(Part p)
+    Func<Renderer, bool> ToyTest(bool planning = false)
+    {
+        var live = PortalBuilder.Toys(root, installing: planning);
+        var bakes = root.GetComponentsInChildren<Transform>(true).Where(t => t.name == "BakedSpsPlug").ToArray();
+        return r => live(r) || bakes.Any(b => r.transform.IsChildOf(b) || b.IsChildOf(r.transform.parent));
+    }
+
+    string Geometry(Part p, Func<Renderer, bool> toy)
     {
         var r = p.source;
         if (!r || !r.transform.IsChildOf(root) || r.transform.IsChildOf(rig)) return "renderer removed or merged by another tool";
@@ -177,8 +185,7 @@ internal sealed class PortalRigid
         var pivot = p.previewMats != null ? p.pivot : r is SkinnedMeshRenderer skin && skin.rootBone ? skin.rootBone : t;
         if (t == root || pivot.IsChildOf(rig) || !Unique(pivot, root) || !ReferenceEquals(p.pivot, null) && p.pivot != pivot) return "missing, ambiguous or changed root bone";
         p.pivot = pivot;
-        if (PortalBuilder.IsSpsPlug(t, root) || t.GetComponentsInParent<Transform>(true).Any(x => x.name == "BakedSpsPlug")
-            || t.parent.GetComponentsInChildren<Transform>(true).Any(x => x.name == "BakedSpsPlug")) return "SPS toy";
+        if (toy(r)) return "SPS toy";
         if (!p.mesh || MeshOf(r) != p.mesh) return "mesh changed or merged by another tool";
         if (!p.mesh.isReadable) return "mesh needs Read/Write enabled";
         if (r.isPartOfStaticBatch || GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)) return "static batching";
@@ -450,10 +457,11 @@ internal sealed class PortalRigid
 
     internal void Prepare(Func<Material, Material> upgrade)
     {
+        var toy = ToyTest();
         string mode = PortalExits.Clones(rig).Count > 0 ? "clone installed" : PortalExits.FullParts(rig).Count > 0 ? "full portaling installed" : null;
         foreach (var p in parts)
         {
-            try { p.reason = mode ?? p.reason ?? Geometry(p); }
+            try { p.reason = mode ?? p.reason ?? Geometry(p, toy); }
             catch (Exception e) { p.reason = "couldn't inspect built renderer: " + e.Message; }
             if (p.reason == null) p.path = P(p.source.transform);
         }

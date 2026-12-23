@@ -71,13 +71,16 @@ public static class PortalCloneView
 
         // screen in front of your eyes
         var mat = AssetDatabase.LoadAssetAtPath<Material>($"{dir}/PortalCloneView.mat");
-        if (!mat) { mat = new Material(Shader.Find("PortalLab/Window")); AssetDatabase.CreateAsset(mat, $"{dir}/PortalCloneView.mat"); }
-        mat.SetTexture("_MainTex", rt);
-        mat.SetFloat("_TanHalfFov", Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad));
-        mat.SetFloat("_RTSize", Size);
-        mat.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
-        mat.renderQueue = 4000;
-        EditorUtility.SetDirty(mat);
+        if (!mat)
+        {
+            mat = new Material(Shader.Find("PortalLab/Window"));
+            mat.SetTexture("_MainTex", rt);
+            mat.SetFloat("_TanHalfFov", Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad));
+            mat.SetFloat("_RTSize", Size);
+            mat.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+            mat.renderQueue = 4000;
+            AssetDatabase.CreateAsset(mat, $"{dir}/PortalCloneView.mat");
+        }
         var screen = Follow("CloneScreen", rig, Vector3.zero);
         var quad = new GameObject("Quad", typeof(MeshFilter), typeof(MeshRenderer)).transform; quad.SetParent(screen, false);
         quad.localPosition = new Vector3(0, 0, ScreenDist);
@@ -107,8 +110,7 @@ public static class PortalCloneView
                 AnimationUtility.SetEditorCurve(c, EditorCurveBinding.FloatCurve(R(t), typeof(GameObject), "m_IsActive"), AnimationCurve.Constant(0, 1f / 60f, v));
         });
         var on = Clip("CloneViewOn", 1); var off = Clip("CloneViewOff", 0);
-        var ctrlPath = $"{clipFolder}/CloneView.controller";
-        AssetDatabase.DeleteAsset(ctrlPath);
+        var ctrlPath = AssetDatabase.GenerateUniqueAssetPath($"{clipFolder}/CloneView.controller");
         var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
         ctrl.AddParameter(Param, AnimatorControllerParameterType.Float);
         var sm = ctrl.layers[0].stateMachine;

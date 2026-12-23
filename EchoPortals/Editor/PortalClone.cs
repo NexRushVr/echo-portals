@@ -28,10 +28,10 @@ public static class PortalClone
         var parts = new[] { "Clone", "CloneA", "CloneB", "SpotCA", "SpotCB" }.Select(n => rig.Find(n + index)).Where(t => t).ToList();
         if (!rig.Cast<Transform>().Any(t => t.name.StartsWith("Clone") && t.name != "Clone" + index && System.Text.RegularExpressions.Regex.IsMatch(t.name, @"^Clone\d+$")) && rig.Find("HipsRel"))
             parts.Add(rig.Find("HipsRel"));
+        clipFolder = PortalMenu.EditClips(rig, menu, "Reach", "Upright", "Arrows", "Size");
         var paths = parts.SelectMany(t => new[] { P(t), P(t) + "/" }).ToList();
         foreach (var t in parts) UnityEngine.Object.DestroyImmediate(t.gameObject);
         int fury = PortalMenu.RemoveFury(rig.gameObject, m => (PortalMenu.FuryName(m) ?? "").StartsWith($"{menu}/Clone {index}/", StringComparison.Ordinal));
-        foreach (var n in new[] { $"Clone{index}", $"PlaceClone{index}", $"PlaceCA{index}", $"PlaceCB{index}" }) AssetDatabase.DeleteAsset($"{clipFolder}/{n}.anim");
         int curves = PortalMenu.DropCurves(clipFolder, paths);
         var swaps = PortalSwaps.Apply(root, matFolder, swapFolder).Trim();
         AssetDatabase.SaveAssets();
@@ -46,6 +46,7 @@ public static class PortalClone
         if (rig.Find(name)) return $"{name} kept";
         var pA = rig.Find("PortalA"); var pB = rig.Find("PortalB");
         var sA = rig.Find("SpotA") ?? throw new InvalidOperationException("run PortalDirection first (spots)"); var sB = rig.Find("SpotB");
+        clipFolder = PortalMenu.EditClips(rig, menu, "Reach", "Upright", "Arrows", "Size");
         var hips = root.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips);
         var vf = Type.GetType("VF.Model.VRCFury, VRCFury");
         string P(Transform t) => AnimationUtility.CalculateTransformPath(t, root.transform);
@@ -59,7 +60,12 @@ public static class PortalClone
             foreach (var c in t.GetComponentsInChildren<Camera>(true)) UnityEngine.Object.DestroyImmediate(c.gameObject);
             if (vf != null) foreach (var c in t.GetComponentsInChildren(vf, true)) UnityEngine.Object.DestroyImmediate(c);
         }
-        T Dup<T>(Transform src, string n) where T : class { var t = UnityEngine.Object.Instantiate(src.gameObject, rig).transform; t.name = n; return t as T; }
+        T Dup<T>(Transform src, string n) where T : class
+        {
+            var t = UnityEngine.Object.Instantiate(src.gameObject, rig).transform;
+            t.name = n;
+            return t as T;
+        }
         void Follow(Transform t, Transform src, bool local)
         {
             if (!t.TryGetComponent<VRCParentConstraint>(out var c)) c = t.gameObject.AddComponent<VRCParentConstraint>();   // never ?? on Unity objects

@@ -92,27 +92,24 @@ internal static class PortalShaders
 
     // A null assetPath means an embedded material (e.g. in an FBX). Variants always pass the
     // wearer's asset path, including when splitting copies on a legacy rig.
-    public static bool CopyForInstall(IPortalShaderBackend backend, Material source, string assetPath, string path, Material existing = null)
+    public static bool CopyForInstall(IPortalShaderBackend backend, Material source, string assetPath, string path)
     {
-        // A legacy copy variant may itself have been locked since the last install.
-        var input = existing ? existing : source;
-        if (PortalPoiyomi.Locked(input))
+        if (PortalPoiyomi.Locked(source))
         {
-            var tmp = PortalPoiyomi.DetachedCopy(input, existing ? existing.name : System.IO.Path.GetFileNameWithoutExtension(path));
+            var tmp = PortalPoiyomi.DetachedCopy(source, System.IO.Path.GetFileNameWithoutExtension(path));
             if (!tmp)
             {
-                Debug.LogWarning("[Echo Portals] " + PortalPoiyomi.UnlockFailure(input), input);
+                Debug.LogWarning("[Echo Portals] " + PortalPoiyomi.UnlockFailure(source), source);
                 return false;
             }
             try
             {
                 EnsureFolder();
-                SaveCopy(tmp, path, existing);
+                SaveCopy(tmp, path, null);
             }
             finally { if (!EditorUtility.IsPersistent(tmp)) UnityEngine.Object.DestroyImmediate(tmp); }
             return true;
         }
-        if (existing) return true;
         EnsureFolder();
         if (backend.CopyAssetOnInstall && assetPath != null) return AssetDatabase.CopyAsset(assetPath, path);
         AssetDatabase.CreateAsset(new Material(source), path);

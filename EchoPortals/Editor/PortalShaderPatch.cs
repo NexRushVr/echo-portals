@@ -349,7 +349,7 @@ public static class PortalShaderPatch
         // the material swap step (90) upgrades every older cut copy it finds; one that arrives here came from a later tool
         if (PortalPoiyomi.LegacyCut(m))
             throw new Exception($"material '{m.name}' is still cut by Poiyomi's Dissolve (made by Echo Portals 0.2.5 or older) and wasn't upgraded. " +
-                                "Select the avatar and use Tools > Echo Portals > Upgrade materials, or remove Echo Portals and install it again.");
+                                "Select the avatar and use Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older), or remove Echo Portals and install it again.");
         if (src.Contains(CutMarker)) return shader;
         // VRCFury's SPS patch rewrote the vertex input: leave it alone (the cut itself only edits the fragment side)
         if (rest && (src.Contains("_SPS_Bake") || shader.name.StartsWith("Hidden/Locked/SPSPatched/", StringComparison.Ordinal)))
@@ -412,7 +412,7 @@ public static class PortalShaderPatch
     {
         if (!PortalPoiyomi.BinarySps(m) || !m.HasProperty("_SPS_Bake") || !m.GetTexture("_SPS_Bake") || !m.HasProperty("_SPS_BlendshapeCount"))
             throw new Exception("expected a locked Poiyomi SPS 3 shader and its bake texture and blendshape count");
-        if (PortalPoiyomi.LegacyCut(m)) throw new Exception("upgrade the old Dissolve cut with Tools > Echo Portals > Upgrade materials first");
+        if (PortalPoiyomi.LegacyCut(m)) throw new Exception("upgrade the old Dissolve cut with Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older) first");
         bool blends = m.GetFloat("_SPS_BlendshapeCount") > 0;
         var key = (m.shader, blends);
         if (!combined.TryGetValue(key, out var result) || !result)
@@ -544,12 +544,16 @@ public static class PortalShaderPatch
         // Two avatars in play mode can share a source material but have different resting scales.
         var suffix = scale == 1f ? "" : " x" + scale.ToString("R", CultureInfo.InvariantCulture);
         var buildCopies = new Dictionary<Material, Material>();
+        var before = new Dictionary<Material, string>();
         Material BuildCopy(Material m)
         {
             var backend = PortalShaders.Cut(m);
             if (backend == null) return m;
             if (buildCopies.TryGetValue(m, out var c)) return c;
-            c = backend.PatchAtBuild(m, MaterialPath(m, suffix));
+            var path = MaterialPath(m, suffix);
+            if (PortalSwapBuild.MaTargets.Contains(m.name) && AssetDatabase.LoadAssetAtPath<Material>(path) is Material old && !EditorUtility.IsDirty(old))
+                before[old] = EditorJsonUtility.ToJson(old);
+            c = backend.PatchAtBuild(m, path);
             if (!c.HasProperty(ScaleProp))
                 throw new Exception($"'{m.name}' uses an outdated portal cut. Reimport Echo Portals' shaders and build again.");
             c.SetFloat(ScaleProp, scale);
@@ -624,6 +628,8 @@ public static class PortalShaderPatch
             foreach (var c in buildCopies.Values.Where(c => c && c.HasProperty(SizeProp)).Distinct())
             { c.SetFloat(SizeProp, sized ? 0f : PortalSize.DefaultSlider); EditorUtility.SetDirty(c); }
         }
+        foreach (var entry in before)
+            if (EditorJsonUtility.ToJson(entry.Key) == entry.Value) EditorUtility.ClearDirty(entry.Key);
         AssetDatabase.SaveAssets();
         return $"[Portal] shader patch: {slots} renderer slots + {keys} swap keys on {patchedShaders.Count} patched shaders";
     }
@@ -833,7 +839,7 @@ public static class PortalRestPose
             .Where(s => s.rootBone && (s.rootBone.name == "FrameA" || s.rootBone.name == "FrameB") && s.rootBone.IsChildOf(rig)).ToList();
         var wearers = bodies.Where(s => !s.transform.IsChildOf(rig) && s.rootBone.name == "FrameA").ToList();
         var copiesOf = PortalBuilder.CopiesByWearer(PortalExits.Copies(rig), wearers, root);
-        var recorded = PortalLegacy.RecordedRootBones(avatar);
+        Dictionary<string, string> recorded = null;
         // every Poiyomi material a body can wear: its slots, and what the menus swap onto it
         var on = new Dictionary<Material, List<Renderer>>();
         var wears = bodies.ToDictionary(r => (Renderer)r, r => new List<Material>());
@@ -868,6 +874,7 @@ public static class PortalRestPose
             if (PortalRigid.Wearer(w)) rest = mesh.vertices.ToList();   // already in the original renderer's local space
             else
             {
+                recorded ??= PortalInstaller.RecordedRootBones(avatar);
                 if (!recorded.TryGetValue(path, out var rb)) { Warn($"{path}: the install record has no original root bone for it (renamed avatar?)"); continue; }
                 var space = root.Find(rb);
                 if (!space) { Warn($"{path}: its original root bone {rb} is gone (an optimizer merged or removed it?)"); continue; }

@@ -6,9 +6,9 @@ This page says where Echo Portals stands: what has been tested, what hasn't, and
 
 ## Current version
 
-**Stable: [v0.2.10](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.10).** Fixes four problems on avatars that also have Echo Easy clones. Otherwise the same as v0.2.9: SPS 3 avatars build again and the plug bends at the exit, several problems with toys and sockets are fixed, Modular Avatar outfits with a Mesh Cutter and a Bone Proxy no longer stretch, and the copy has the right size when your avatar's *Armature* object is scaled. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
+**Stable: [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11).** Fixes twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
 
-If something is worse for you than in v0.2.9, go back to it (the [release notes](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.10) say how) and please tell us.
+If something is worse for you than in v0.2.10, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
 
 Get it from GitHub or VCC/ALCOM. BOOTH and Jinxxy are updated after GitHub, so check the version shown there. Not sure if you need it? The [README table](README.md#which-version-should-i-use) shows which setups were broken in v0.2.4.
 
@@ -79,6 +79,21 @@ In these tests the parts on the copy were within 0.01 mm of where they are on yo
 Our test avatars without these setups came out the same as before: 27 outfit setups, and on Poiyomi one avatar without SPS, one with menu clothes, one with an SPS 2 toy and one with an SPS 2 plug in the body mesh.
 
 One thing the tests still show: on a Poiyomi outfit with a Mesh Cutter whose original root bone Modular Avatar removes, Poiyomi effects that use the mesh's own space (such as some dissolves and gradients) can sit differently on that outfit. The build log names it. This isn't new.
+
+## What v0.2.11 changes, and where it was tested
+
+| Change | Which avatars | Tested in Unity | Tested in VRChat |
+|---|---|---|---|
+| Modular Avatar Material Swap works on portal parts | all, with the next build | yes, Modular Avatar 1.18.7 and 1.20.1 | not yet |
+| Size and full portaling follow an outfit moved into another folder | all, with the next build | yes | not yet |
+| Clothes that were off at install show on the copy when you switch them on in Unity | new installs | yes | not yet |
+| The copy of a deleted outfit no longer stays | new installs | yes | not yet |
+| A shirt next to an SPS toy goes through | new installs | yes | not yet |
+| Two avatars with the same name, a renamed avatar, a second Remove: materials come back right | new installs | yes | not needed, Unity only |
+| Refresh portal copies, Check outfit changes, synced bits in the Planner | all | yes | not needed, Unity only |
+| Changing exits, clone or full portaling on a duplicated avatar leaves the other one alone | all | yes | not needed, Unity only |
+
+Test avatars without these problems, installed with v0.2.9 or v0.2.10, came out the same as with v0.2.10.
 
 ## What v0.2.10 changes, and where it was tested
 

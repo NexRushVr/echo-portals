@@ -245,6 +245,7 @@ public static class PortalBoneParents
         if (pairs == null) return 0;
         int repaired = 0;
         Transform[] bakes = null;
+        Func<SkinnedMeshRenderer, Transform[], bool> plug = null;
         var taken = new HashSet<SkinnedMeshRenderer>();   // full portaling's twin hangs on your own bones: it takes the cut mesh when an exit's copy did
         foreach (var container in PortalExits.Copies(rig))
         {
@@ -293,7 +294,8 @@ public static class PortalBoneParents
                     if (poses.Length != wb.Length || slots.Any(i => !poses[i].ValidTRS() || !wb[i] || !wb[i].IsChildOf(hips) || wb[i].IsChildOf(rig)))
                         throw new Exception("missing bind poses or bones outside the hips");
                     bakes ??= root.GetComponentsInChildren<Transform>(true).Where(t => !t.IsChildOf(rig) && PortalSps.IsBake(t)).ToArray();
-                    if (PortalSps.PlugSkin(w, wb, hips, root, bakes)) throw new Exception("SPS plug");
+                    plug ??= PortalSps.PlugTest(hips, root, bakes);
+                    if (plug(w, wb)) throw new Exception("SPS plug");
                     if (cut)
                     {
                         ProveCut(w, c, wb, followed);
@@ -393,6 +395,7 @@ public static class PortalBoneParents
             var inputs = spaces.inputs;
             var links = new List<VRCParentConstraint>();
             // VRCFury may already have replaced the plug component with a bake (see PortalSps).
+            var toy = PortalBuilder.Toys(root);
             var plugs = new HashSet<Transform>();
             foreach (var t in root.GetComponentsInChildren<Transform>(true))
                 if (t.name == "BakedSpsPlug" && !t.IsChildOf(rig))
@@ -454,7 +457,7 @@ public static class PortalBoneParents
                     var wb = w.bones; var wm = w.sharedMesh; var cm = c.sharedMesh;
                     if (wb.Length != cb.Length || !wm || !cm) continue;
                     if (wm != cm && (!PortalRootBones.SameRecordedMesh(root, w, c) || !Refit(wm, cm))) continue;
-                    if (wb.Any(plugs.Contains) || PortalBuilder.IsSpsPlug(w.transform, root) || w.sharedMaterials.Any(m => m && m.HasProperty("_SPS_Bake"))) continue;
+                    if (wb.Any(plugs.Contains) || toy(w) || w.sharedMaterials.Any(m => m && m.HasProperty("_SPS_Bake"))) continue;
                     bool changed = false;
                     for (int i = 0; i < wb.Length; i++)
                     {

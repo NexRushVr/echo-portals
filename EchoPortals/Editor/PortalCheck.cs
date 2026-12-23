@@ -174,7 +174,7 @@ public static class PortalCheck
         foreach (var kv in missing.OrderBy(k => k.Key)) sb.AppendLine($"  {kv.Key}  x{kv.Value}");
         if (dissolveAnims.Count > 0) sb.AppendLine($"INFO ({dissolveAnims.Count}): the avatar's own Poiyomi Dissolve animations on portal bodies play on the copies too (the cut doesn't use Dissolve): {string.Join(", ", dissolveAnims)}");
         int legacyLeft = PortalLegacy.InstallFilesLeft(avatar);
-        if (legacyLeft > 0) sb.AppendLine($"LEGACY ({legacyLeft}): some install files still use Poiyomi's Dissolve for the cut. Builds back up and upgrade install files first, then try build copies for any left over. Check the build log or use Tools > Echo Portals > Upgrade materials in edit mode.");
+        if (legacyLeft > 0) sb.AppendLine($"LEGACY ({legacyLeft}): some install files still use Poiyomi's Dissolve for the cut. Builds back up and upgrade install files first, then try build copies for any left over. Check the build log or use Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older) in edit mode.");
         sb.AppendLine($"materials reachable: {mats.Count} - cut {cut}, unsupported/special {special}, extras left uncut (as in 0.2.4) {extras.Count}, POIYOMI OR LILTOON WITHOUT CUT {uncut.Count}");
         foreach (var u in uncut) sb.AppendLine("  " + u);
         if (extras.Count > 0) sb.AppendLine("  extras left uncut (Thry can't lock them; you keep them, the copy shows nothing there): " + string.Join(", ", extras));
@@ -188,16 +188,15 @@ public static class PortalCheck
                 if (!x.gameObject.activeSelf && !toggled.Contains(AnimationUtility.CalculateTransformPath(x, root))) return false;
             return true;
         }
-        var sps = Type.GetType("VF.Component.VRCFuryHapticPlug, VRCFury");
-        bool Sps(Transform t) { if (sps == null) return false; for (var x = t; x && x != root; x = x.parent) if (x.GetComponent(sps)) return true; var scope = t.parent && t.parent != root ? t.parent : t; return scope.GetComponentsInChildren(sps, true).Length > 0; }
+        var toy = PortalBuilder.Toys(root);
         var whole = PortalBuilder.WholeParts(avatar, rig);
         var outside = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-            .Where(s => !s.transform.IsChildOf(rig) && !installed.Contains(s) && (!marked || !PortalBuilder.EchoPuppet(s.transform, root)) && s.sharedMesh && !whole.Contains(s) && !Sps(s.transform)
+            .Where(s => !s.transform.IsChildOf(rig) && !installed.Contains(s) && (!marked || !PortalBuilder.EchoPuppet(s.transform, root)) && s.sharedMesh && !whole.Contains(s) && !toy(s)
                         && s.sharedMaterials.Any(m => PortalShaders.Named(m) != null)
                         && CanShow(s.transform) && (s.enabled || toggled.Contains(AnimationUtility.CalculateTransformPath(s.transform, root))))
             .Select(s => s.name).ToList();
         sb.AppendLine(outside.Count == 0 ? "OK: no supported Poiyomi or lilToon skin outside the portal set can be shown"
-                                         : $"NOT PORTAL BODIES but can be shown ({outside.Count}, never cut or copied): {string.Join(", ", outside)}");
+                                         : $"These parts need portal copies. {string.Join(", ", outside)}. " + PortalInstaller.OutfitHelp);
         var rigid = PortalBuilder.RigidParts(avatar).Where(r => CanShow(r.transform) && (r.enabled || toggled.Contains(AnimationUtility.CalculateTransformPath(r.transform, root)))).Select(r => AnimationUtility.CalculateTransformPath(r.transform, root)).ToList();
         var results = PortalRigid.Report(avatar).ToList();
         rigid.AddRange(whole.Select(s => P(s.transform)));
@@ -206,7 +205,7 @@ public static class PortalCheck
         if (rigid.Count > 0) sb.AppendLine($"  Still whole ({rigid.Count}): {string.Join(", ", rigid)}");
         // portal bodies another tool took off Echo's frame (PortalRootBones): the install made them, the build lost them
         var orphans = PortalRootBones.OrphanCopies(avatar);
-        if (orphans.Count > 0) sb.AppendLine($"WARNING LOST PORTAL BODIES ({orphans.Count}): their copy exists, but the mesh isn't on Echo's frame, so it's never cut: {string.Join("; ", orphans)}. Remove Echo Portals from the avatar and install it again.");
+        if (orphans.Count > 0) sb.AppendLine($"WARNING: Echo couldn't match these copies to your avatar. {string.Join("; ", orphans)}. " + PortalInstaller.OutfitHelp);
         var cutOff = PortalRootBones.CutButNotBodies(avatar);
         if (cutOff.Count > 0) sb.AppendLine($"WARNING CUT MATERIAL OFF THE FRAME ({cutOff.Count}): these meshes wear a portal material but aren't portal bodies (another tool changed their root bone?): {string.Join(", ", cutOff)}");
         foreach (var note in notes) sb.AppendLine("last build: " + note);

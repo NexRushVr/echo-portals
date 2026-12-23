@@ -22,7 +22,7 @@ public static class PortalWindow
     // Both directions: looking into A shows the view out of B (camera under PortalB/Flip, 1023 px) and looking into B shows the
     // view out of A (camera under PortalA/FlipA, 1022 px). One local-only toggle switches all four objects. Re-runnable: builds
     // whichever direction is missing and rewrites the toggle clip.
-    public static string Build(GameObject root, string menu = "Portal")
+    public static string Build(GameObject root, string menu = "Portal", string clipFolder = null)
     {
         var rig = root.transform.Find(PortalBuilder.RigName) ?? throw new InvalidOperationException("build the portal rig first");
         PortalPaths.Ensure(Dir);
@@ -35,7 +35,7 @@ public static class PortalWindow
         if (!pB.Find("ViewInB")) report += One(root, pB, flipA, "B", Size - 1) + "; ";
 
         var objs = new[] { pA.Find("Ring/WinA"), pB.Find("Flip/WinCamA"), pB.Find("Ring/WinB"), flipA.Find("WinCamB") };
-        var clipPath = $"{Dir}/Window.anim";
+        var clipPath = $"{clipFolder ?? Dir}/Window.anim";
         var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
         bool fresh = !clip;
         if (fresh) { clip = new AnimationClip { name = "Window" }; AssetDatabase.CreateAsset(clip, clipPath); }
@@ -63,11 +63,14 @@ public static class PortalWindow
             AssetDatabase.CreateAsset(rt, $"{Dir}/PortalWindow{tag}.renderTexture");
         }
         var mat = AssetDatabase.LoadAssetAtPath<Material>($"{Dir}/PortalWindow{tag}.mat");
-        if (!mat) { mat = new Material(Shader.Find("PortalLab/Window")); AssetDatabase.CreateAsset(mat, $"{Dir}/PortalWindow{tag}.mat"); }
-        mat.SetTexture("_MainTex", rt);
-        mat.SetFloat("_TanHalfFov", Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad));
-        mat.SetFloat("_RTSize", size);
-        EditorUtility.SetDirty(mat);
+        if (!mat)
+        {
+            mat = new Material(Shader.Find("PortalLab/Window"));
+            mat.SetTexture("_MainTex", rt);
+            mat.SetFloat("_TanHalfFov", Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad));
+            mat.SetFloat("_RTSize", size);
+            AssetDatabase.CreateAsset(mat, $"{Dir}/PortalWindow{tag}.mat");
+        }
 
         var view = new GameObject("ViewIn" + tag).transform; view.SetParent(from, false);
         var vc = view.gameObject.AddComponent<VRCParentConstraint>();

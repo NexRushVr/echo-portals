@@ -37,6 +37,7 @@ public static class PortalFull
             throw new InvalidOperationException("needs the portal rig (PortalA / PortalB) on a humanoid avatar");
         // leftovers of an earlier failed or hand-edited install: clear them first (no second Rev / gate / controller)
         if (rig.Find("Twin") || rig.Find("PortalA/Rev") || rig.Find("PortalB/InB") || rig.Find("PortalB/Ring/FullGate")) Remove(root, clipFolder, matFolder, swapFolder, menu);
+        clipFolder = PortalMenu.EditClips(rig, menu, "PlaceB", "Size");
         var pA = rig.Find("PortalA"); var pB = rig.Find("PortalB");
         var frameA = PortalBuilder.Frame(pA); var frameB = PortalBuilder.Frame(pB);
         var hips = root.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips);
@@ -114,8 +115,7 @@ public static class PortalFull
         });
         var modeA = Gate("FullModeA", 0); var modeB = Gate("FullModeB", 1);
         var ctrlPath = $"{clipFolder}/FullPortal.controller";
-        AssetDatabase.DeleteAsset(ctrlPath);
-        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+        var ctrl = AssetDatabase.LoadAssetAtPath<AnimatorController>(ctrlPath) ?? AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
         ctrl.AddParameter(Param, AnimatorControllerParameterType.Float);
         var sm = ctrl.layers[0].stateMachine;
         var sA = sm.AddState("Blue (normal)"); sA.motion = modeA; sA.writeDefaultValues = false;
@@ -144,6 +144,7 @@ public static class PortalFull
             PortalMenu.AddToggle(rig.gameObject, $"{menu}/Full portaling", arm, defaultOn: false, saved: true);
 
         var log = new List<string> { $"full portaling: twin of {wearer.Count} meshes cut at orange, Rev copy at blue, sensor at orange, toggle '{menu}/Full portaling'" };
+        // Rebuild from current paths even when two moved wearers share a name.
         log.Add(PortalSize.Cover(root, clipFolder));
         log.Add(PortalGuides.LinkFace(root));
         log.Add(PortalSwaps.Apply(root, matFolder, swapFolder).Trim());
@@ -157,13 +158,16 @@ public static class PortalFull
         if (!rig || !(rig.Find("Twin") || rig.Find("PortalA/Rev"))) return "no full portaling to remove";
         string P(Transform t) => AnimationUtility.CalculateTransformPath(t, root.transform);
         var parts = new[] { rig.Find("Twin"), rig.Find("PortalA/Rev"), rig.Find("PortalB/InB"), rig.Find("PortalB/Ring/FullGate"), rig.Find("PortalB/Ring/FullSense") }.Where(t => t).ToList();
+        clipFolder = PortalMenu.EditClips(rig, menu, "PlaceB");
         var paths = parts.SelectMany(t => new[] { P(t), P(t) + "/" }).ToList();
         foreach (var t in parts) UnityEngine.Object.DestroyImmediate(t.gameObject);
-        var ctrlPath = $"{clipFolder}/FullPortal.controller";
-        var guid = AssetDatabase.AssetPathToGUID(ctrlPath);
-        int fury = PortalMenu.RemoveFury(rig.gameObject, m => PortalMenu.FuryName(m) == $"{menu}/Full portaling"
-            || (!string.IsNullOrEmpty(guid) && EditorJsonUtility.ToJson(m).Contains(guid)));
-        foreach (var n in new[] { "FullPortal.controller", "FullModeA.anim", "FullModeB.anim", "FullArm.anim" }) AssetDatabase.DeleteAsset($"{clipFolder}/{n}");
+        // Full may still live in a previous edit's folder. Detach its component only.
+        var work = PortalInstaller.WorkFolder(root);
+        var controllers = PortalInstaller.FullControllers(rig.gameObject)
+            .Where(x => x.comp.transform == rig && x.ctrl && AssetDatabase.GetAssetPath(x.ctrl).StartsWith(work + "/", StringComparison.Ordinal)
+                && AssetDatabase.GetAssetPath(x.ctrl).EndsWith("/FullPortal.controller", StringComparison.Ordinal))
+            .Select(x => x.comp).ToList();
+        int fury = PortalMenu.RemoveFury(rig.gameObject, m => PortalMenu.FuryName(m) == $"{menu}/Full portaling" || controllers.Contains(m));
         int curves = PortalMenu.DropCurves(clipFolder, paths);
         var swaps = PortalSwaps.Apply(root, matFolder, swapFolder).Trim();
         AssetDatabase.SaveAssets();

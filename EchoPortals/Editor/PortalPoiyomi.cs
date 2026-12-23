@@ -181,7 +181,12 @@ internal sealed class PortalPoiyomi : IPortalShaderBackend
                                 "Switch that optimizer's shader lockdown off for this avatar.");
         if (!PortalThry.CanLock(m.shader))
             throw new Exception($"Thry can't lock <{sh}> ('{m.name}'), so Echo Portals can't add its portal cut. Switch that material to a Poiyomi shader Thry can lock (Poiyomi Toon 9.3 or newer, or Pro 10 or newer).");
-        var src = PortalBuildClips.Reuse(m, PortalShaderPatch.MaterialPath(m, " (locked)"));
+        var path = PortalShaderPatch.MaterialPath(m, " (locked)");
+        var key = PortalSwapBuild.MaTargets.Contains(m.name) ? PortalShaderPatch.TextKey(EditorJsonUtility.ToJson(m)) : null;
+        var cached = key == null ? null : AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (cached && Locked(cached) && cached.GetTag("EchoMALock", false) == key) return lockedCopies[m] = cached;
+        var src = PortalBuildClips.Reuse(m, path);
+        if (key != null) src.SetOverrideTag("EchoMALock", key);
         KeepRenameSuffix(m, src);   // the file name must not change Thry's renamed property names
         if (!PortalThry.Lock(src) || !Locked(src))
             throw new Exception($"couldn't lock a copy of '{m.name}' ({m.shader.name})");
@@ -341,7 +346,7 @@ internal sealed class PortalPoiyomi : IPortalShaderBackend
 public static class PortalLegacy
 {
     [Serializable] class Skin { public string path; public string[] mats; public string rootBone; }
-    [Serializable] class Record { public string avatar; public List<Skin> skins = new List<Skin>(); [NonSerialized] public List<Material> originals; }
+    [Serializable] class Record { public string avatar, installId = ""; public List<Skin> skins = new List<Skin>(); [NonSerialized] public List<Material> originals; }
 
     const string Folder = PortalPaths.BuildCache + "/Upgrade";
 
@@ -356,6 +361,13 @@ public static class PortalLegacy
     // ---- which original a legacy copy was made from ----
     sealed class Lookup
     {
+        public readonly string work;
+        public readonly HashSet<string> wornFolders;
+        public Lookup(GameObject avatar)
+        {
+            work = PortalInstaller.IdFolder(avatar);
+            wornFolders = PortalInstaller.MaterialFolders(avatar);
+        }
         public readonly Dictionary<string, Record> records = new Dictionary<string, Record>();
         public readonly Dictionary<(string work, Material copy), Material> slots = new Dictionary<(string, Material), Material>();   // copy on a slot of that install's record -> the slot's original
         public readonly HashSet<string> worn = new HashSet<string>();   // also when the recorded original is gone
@@ -368,6 +380,7 @@ public static class PortalLegacy
         if (l.records.TryGetValue(work, out var r)) return r;
         var path = work + "/install-record.json";
         try { r = System.IO.File.Exists(path) ? JsonUtility.FromJson<Record>(System.IO.File.ReadAllText(path)) : null; } catch { r = null; }
+        if (l.work != null && r != null && (PortalInstaller.HasId(work) ? work != PortalPaths.Generated + "/" + r.installId : !string.IsNullOrEmpty(r.installId))) r = null;
         return l.records[work] = r;
     }
 
@@ -390,7 +403,9 @@ public static class PortalLegacy
 
     // Can a file of that name be the copy of this original? Unity counts a taken name up from the number it already ends in
     // and never down: "Body 2.mat" can be from "Body", "Body 1" or "Body 2", "Body.mat" only from "Body".
-    static bool Fits(Material original, string file)
+    internal static string Stem(string name) => Regex.Replace(Safe(name), @"(?: [0-9]{1,9})+\z", "");
+
+    internal static bool Fits(Material original, string file)
     {
         var name = Safe(original.name);
         if (name == file) return true;
@@ -406,15 +421,16 @@ public static class PortalLegacy
         (rec.originals ?? (rec.originals = rec.skins.Where(s => s.mats != null).SelectMany(s => s.mats).Distinct().Select(Load)
             .Where(m => m && !IsLegacy(m)).Distinct().ToList())).Where(m => Fits(m, file)).ToList();
 
-    static bool Own(Record rec, Transform root) => (rec.avatar ?? "").Replace("(Clone)", "") == root.name.Replace("(Clone)", "");
+    static bool Own(Lookup l, Record rec, Transform root) => l.work is string work
+        ? work == PortalPaths.Generated + "/" + rec.installId : string.IsNullOrEmpty(rec.installId) && (rec.avatar ?? "").Replace("(Clone)", "") == root.name.Replace("(Clone)", "");
 
     // Another avatar can wear an install file where the record has a different part. There a slot counts only if its original
     // is the one that fits the file's name (none fits = renamed since); several that fit can't be told apart. Compare avatar
     // names: after VRCFury's step the materials no longer show which install they came from.
     // On the install's own avatar the slot decides, unless slots were added or removed since (moved = the others shifted).
-    static bool Unsure(Record rec, Transform root, string file, string slot, bool moved)
+    static bool Unsure(Lookup l, Record rec, Transform root, string file, string slot, bool moved)
     {
-        bool own = Own(rec, root);
+        bool own = Own(l, rec, root);
         if (own && !moved) return false;
         var named = Named(rec, file);
         if (own) return named.Count > 1;
@@ -437,7 +453,7 @@ public static class PortalLegacy
                 // a part can wear a file from another avatar's install (shared hair): only that install's own record knows its original
                 var path = AssetDatabase.GetAssetPath(now[i]); var of = WorkOf(path);
                 if (of != null && of != work) continue;
-                if (Unsure(rec, root, of != null ? Path.GetFileNameWithoutExtension(path) : now[i].name, s.mats[i], now.Length != s.mats.Length)) continue;
+                if (Unsure(l, rec, root, of != null ? Path.GetFileNameWithoutExtension(path) : now[i].name, s.mats[i], now.Length != s.mats.Length)) continue;
                 l.worn.Add(path);
                 if (Load(s.mats[i]) is Material o && o != now[i] && !IsLegacy(o)) l.slots[(work, now[i])] = o;
             }
@@ -451,8 +467,10 @@ public static class PortalLegacy
         if (!AssetDatabase.IsValidFolder(PortalPaths.Generated)) return null;
         var name = root ? root.name.Replace("(Clone)", "").Trim() : "";
         bool copy = PortalShaders.Poiyomi.Inverted(clone, checkProperty: false);
-        var works = AssetDatabase.GetSubFolders(PortalPaths.Generated).Where(w => AssetDatabase.IsValidFolder(w + "/Mats")).ToList();
-        foreach (var group in new[] { works.Where(w => RecordIn(l, w)?.avatar == name).ToList(), works })
+        // After VRCFury strips the paths, ID builds search only folders seen on this avatar.
+        var works = l.work == null ? AssetDatabase.GetSubFolders(PortalPaths.Generated).Where(w => AssetDatabase.IsValidFolder(w + "/Mats")).ToList()
+            : (l.wornFolders ?? new HashSet<string>()).Append(l.work).Distinct().Where(w => AssetDatabase.IsValidFolder(w + "/Mats")).ToList();
+        foreach (var group in new[] { works.Where(w => l.work != null ? w == l.work : RecordIn(l, w) is Record rec && string.IsNullOrEmpty(rec.installId) && rec.avatar == name).ToList(), works })
         {
             var hits = group.SelectMany(w => AssetDatabase.FindAssets("t:Material", new[] { w + "/Mats" }).Select(AssetDatabase.GUIDToAssetPath))
                 .Where(p => System.IO.Path.GetFileNameWithoutExtension(p) == clone.name).Distinct()
@@ -493,7 +511,7 @@ public static class PortalLegacy
         // menu swap copies: Mats/Swap/<original file or material name> <first 6 of its GUID>.mat
         if (dir.EndsWith("/Mats/Swap", StringComparison.Ordinal))
         {
-            var mt = System.Text.RegularExpressions.Regex.Match(System.IO.Path.GetFileNameWithoutExtension(file), @"^(.*) ([0-9a-f]{6})$");
+            var mt = System.Text.RegularExpressions.Regex.Match(System.IO.Path.GetFileNameWithoutExtension(file), @"^(.*) ([0-9a-f]{6})(?:-[0-9a-f]{16})?$");
             if (!mt.Success) { how = "swap copy without a source id"; return null; }
             string name = mt.Groups[1].Value, guid6 = mt.Groups[2].Value;
             foreach (var g in l.AllMaterialGuids.Where(g => g.StartsWith(guid6, StringComparison.Ordinal)))
@@ -620,7 +638,7 @@ public static class PortalLegacy
                 foreach (var k in AnimationUtility.GetObjectReferenceCurve(clip, b)) if (k.value is Material m && IsLegacy(m)) Wears(b.path, m);
         if (found.Count == 0) { beforeClips?.Invoke(null); return null; }
 
-        var l = new Lookup(); var done = new Dictionary<Material, Material>(); var lost = new List<string>(); int sps = 0;
+        var l = new Lookup(avatar); var done = new Dictionary<Material, Material>(); var lost = new List<string>(); int sps = 0;
         foreach (var legacy in found.OrderBy(m => AssetDatabase.GetAssetPath(m), StringComparer.Ordinal))
         {
             var source = SourceOf(l, legacy, root, out var how);
@@ -679,7 +697,7 @@ public static class PortalLegacy
     // default-on toggle can have changed the material after VRCFury recorded it), where an upgraded material's value differs.
     static string Fading(Dictionary<string, HashSet<Material>> wears, Dictionary<Material, Material> done, IEnumerable<AnimationClip> clips)
     {
-        const string fix = "select the avatar in edit mode and run Tools > Echo Portals > Upgrade materials once.";
+        const string fix = "select the avatar in edit mode and run Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older) once.";
         try
         {
             var fading = new SortedSet<string>(StringComparer.Ordinal);
@@ -746,7 +764,7 @@ public static class PortalLegacy
 
     static Exception SpsStop(Material legacy, string why) => new Exception(
         $"'{legacy.name}' is an SPS plug material from Echo Portals 0.2.5 or older, and the build can't upgrade it without losing SPS ({why}). " +
-        "Select the avatar, use Tools > Echo Portals > Upgrade materials (edit mode), then build again.");
+        "Select the avatar, use Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older) (edit mode), then build again.");
 
     // VRCFury's SPS patcher: a class named SpsPatcher in a VF.* namespace (VF.Builder.Haptics up to about 1.1437,
     // VF.Builder.Haptics.Patcher from 1.1544), Patch(Material, bool keepImports[, bool hasBlendshapes]) (two arguments in 1.1288)
@@ -801,7 +819,7 @@ public static class PortalLegacy
     static string WearerPath(string path)
     {
         var m = Regex.Match(path, "^(" + PortalPaths.Generated + @"/[^/]+/Mats/(Swap/)?)(?:Copy/)?([^/]+\.mat)\z");
-        if (!m.Success || (m.Groups[2].Success && !Regex.IsMatch(m.Groups[3].Value, @"^.+ (?:[0-9a-f]{6}|mem)\.mat\z"))) return null;
+        if (!m.Success || (m.Groups[2].Success && !Regex.IsMatch(m.Groups[3].Value, @"^.+ (?:[0-9a-f]{6}|mem)(?:-[0-9a-f]{16})?\.mat\z"))) return null;
         return m.Groups[1].Value + m.Groups[3].Value;
     }
 
@@ -815,15 +833,19 @@ public static class PortalLegacy
     // Find installs by shared assets, even on a renamed clone. Resolve both sides before changing either one.
     internal static string UpgradeInPlace(GameObject avatar, bool building)
     {
+        if (!building && PortalInstaller.UpgradeProblem(avatar) is string problem)
+            return problem + " Restore the portal files from a backup before upgrading materials.";
         var root = avatar.transform;
         var onAvatar = new HashSet<string>(avatar.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials)
-            .Where(m => m).Select(m => WearerPath(AssetDatabase.GetAssetPath(m))).Where(p => p != null));
+            .Where(m => m).Distinct().Select(m => WearerPath(AssetDatabase.GetAssetPath(m))).Where(p => p != null));
         var works = new HashSet<string>(onAvatar.Select(WorkOf));
+        if (building) PortalInstaller.RememberFolders(avatar, works);
+        if (building && works.Count == 0) return null;
         var files = works.Where(w => AssetDatabase.IsValidFolder(w + "/Mats"))
             .SelectMany(w => AssetDatabase.FindAssets("t:Material", new[] { w + "/Mats" }).Select(AssetDatabase.GUIDToAssetPath))
             .Where(p => works.Contains(WorkOf(p))).Distinct().OrderBy(p => p, StringComparer.Ordinal)
             .GroupBy(WearerPath).Where(pair => pair.Key != null);
-        var l = new Lookup(); var blocked = new List<string>(); var missing = new List<string>(); var rerun = new List<string>(); var wornSkipped = new List<string>(); var wornFiles = new List<string>();
+        var l = new Lookup(avatar); var blocked = new List<string>(); var missing = new List<string>(); var rerun = new List<string>(); var wornSkipped = new List<string>(); var wornFiles = new List<string>();
         var failed = new HashSet<Material>();
         var prepared = new List<(string path, Material legacy, Material up, Material group, bool missing)>();
         int found = 0, n = 0, errors = 0, unsaved = 0;
@@ -852,8 +874,8 @@ public static class PortalLegacy
                         var stem = Path.GetFileNameWithoutExtension(file);
                         var made = RecordIn(l, work);
                         if (!source && made != null && Named(made, stem).Count > 1)
-                            throw new Skip("several originals fit this name: " + (Own(made, root) ? "install Echo Portals again on this avatar"
-                                : $"run Upgrade materials on '{made.avatar}', or install Echo Portals again here"));
+                            throw new Skip("several originals fit this name: " + (Own(l, made, root) ? "install Echo Portals again on this avatar"
+                                : $"run Upgrade materials (installs from 0.2.5 or older) on '{made.avatar}', or install Echo Portals again here"));
                         // "Body 2.mat" from "Body 1" only if no recorded original is called "Body 2" (a removed slot shifts the others)
                         bool matches = source ? Safe(source.name) == stem || Safe(source.name) == Regex.Replace(stem, @" [1-9][0-9]*\z", "")
                                                 || Fits(source, stem) && made != null && !Named(made, stem).Any(m => Safe(m.name) == stem)
@@ -873,7 +895,7 @@ public static class PortalLegacy
                             throw new Skip("can't verify this is an install copy");
                         if (EditorUtility.IsDirty(legacy) || !AssetDatabase.IsOpenForEdit(legacy) || new FileInfo(path).IsReadOnly)
                             throw new Skip("read-only or has unsaved changes: it may still fade out. Save the project, make the file writable and build again");
-                        if (PortalPoiyomi.CantLock(legacy) != null) throw new Skip("Thry can't lock this shader: move this part to Poiyomi Toon 9.3 or newer, or Pro 10 or newer, then run Upgrade materials again");
+                        if (PortalPoiyomi.CantLock(legacy) != null) throw new Skip("Thry can't lock this shader: move this part to Poiyomi Toon 9.3 or newer, or Pro 10 or newer, then run Upgrade materials (installs from 0.2.5 or older) again");
                         if (building && WasSps(legacy)) throw new Skip("already patched for SPS");
                         var up = Restore(legacy, source, inPlace: true, building: building);
                         prepared.Add((path, legacy, up, group, !source));
@@ -950,7 +972,7 @@ public static class PortalLegacy
         if (wornSkipped.Count > 0) report += " On this avatar and may still fade out: " + string.Join(" | ", wornSkipped) + ".";
         if (blocked.Count > 0) report += " " + string.Join(" | ", blocked.Take(3));
         if (rerun.Count > 0) report += " These materials need the menu command and may still fade out (" + string.Join(", ", rerun.Distinct()) +
-            "). To fix them, select the avatar in edit mode and run Tools > Echo Portals > Upgrade materials once.";
+            "). To fix them, select the avatar in edit mode and run Tools > Echo Portals > Upgrade materials (installs from 0.2.5 or older) once.";
         if (n < found || missing.Count > 0 || blocked.Count + wornSkipped.Count > 0) Debug.LogWarning(report); else Debug.Log(report);
         return report;
     }
@@ -976,58 +998,44 @@ public static class PortalLegacy
     public static int Count(GameObject avatar) =>
         avatar.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials).Where(IsLegacy).Distinct().Count();
 
-    // skin path -> the root bone path it had before install, from this avatar's install record (found by avatar name)
-    internal static Dictionary<string, string> RecordedRootBones(GameObject avatar)
+    // Public installs scan by recorded avatar name, in folder order. ID installs use only their own folder.
+    static IEnumerable<(string work, Record record)> Records(GameObject avatar)
     {
+        if (!AssetDatabase.IsValidFolder(PortalPaths.Generated)) yield break;
+        var l = new Lookup(avatar);
         var name = avatar.name.Replace("(Clone)", "").Trim();
-        var map = new Dictionary<string, string>();
-        if (!AssetDatabase.IsValidFolder(PortalPaths.Generated)) return map;
-        foreach (var work in AssetDatabase.GetSubFolders(PortalPaths.Generated))
+        foreach (var work in l.work != null ? new[] { l.work } : AssetDatabase.GetSubFolders(PortalPaths.Generated))
         {
-            var path = work + "/install-record.json";
-            Record rec = null;
-            try { if (System.IO.File.Exists(path)) rec = JsonUtility.FromJson<Record>(System.IO.File.ReadAllText(path)); } catch { }
-            if (rec == null || rec.avatar != name) continue;
-            foreach (var s in rec.skins) if (!string.IsNullOrEmpty(s.rootBone) && !map.ContainsKey(s.path)) map[s.path] = s.rootBone;
+            var rec = RecordIn(l, work);
+            if (rec?.skins != null && (l.work != null || string.IsNullOrEmpty(rec.installId) && rec.avatar == name)) yield return (work, rec);
         }
-        return map;
     }
 
-    // legacy copies among the install files of this avatar (found by the avatar name in each install record), for the
-    // play-mode check: by then the build has swapped them for upgraded copies on the avatar itself
-    public static int InstallFilesLeft(GameObject avatar)
-    {
-        var name = avatar.name.Replace("(Clone)", "").Trim();
-        int n = 0;
-        if (!AssetDatabase.IsValidFolder(PortalPaths.Generated)) return 0;
-        foreach (var work in AssetDatabase.GetSubFolders(PortalPaths.Generated))
-        {
-            var path = work + "/install-record.json";
-            Record rec = null;
-            try { if (System.IO.File.Exists(path)) rec = JsonUtility.FromJson<Record>(System.IO.File.ReadAllText(path)); } catch { }
-            if (rec == null || rec.avatar != name || !AssetDatabase.IsValidFolder(work + "/Mats")) continue;
-            n += AssetDatabase.FindAssets("t:Material", new[] { work + "/Mats" }).Select(AssetDatabase.GUIDToAssetPath)
-                .Count(p => IsLegacy(AssetDatabase.LoadAssetAtPath<Material>(p)));
-        }
-        return n;
-    }
+    internal static Dictionary<string, string> RecordedRootBones(GameObject avatar) =>
+        Records(avatar).SelectMany(x => x.record.skins).Where(s => s?.path != null && !string.IsNullOrEmpty(s.rootBone))
+            .GroupBy(s => s.path).ToDictionary(g => g.Key, g => g.First().rootBone);
+
+    public static int InstallFilesLeft(GameObject avatar) =>
+        Records(avatar).Where(x => AssetDatabase.IsValidFolder(x.work + "/Mats")).Sum(x =>
+            AssetDatabase.FindAssets("t:Material", new[] { x.work + "/Mats" }).Select(AssetDatabase.GUIDToAssetPath)
+                .Count(p => IsLegacy(AssetDatabase.LoadAssetAtPath<Material>(p))));
 
     [MenuItem("Tools/Echo Portals/Upgrade materials (installs from 0.2.5 or older)")]
     static void UpgradeMenu()
     {
         var go = Selection.activeGameObject;
         var d = go ? go.GetComponentInParent<VRC.SDK3.Avatars.Components.VRCAvatarDescriptor>(true) : null;
-        if (!d) { EditorUtility.DisplayDialog("Echo Portals", "Select your avatar (the object with the VRC Avatar Descriptor) first.", "OK"); return; }
+        if (!d) { PortalInstaller.Message("Select your avatar (the object with the VRC Avatar Descriptor) first."); return; }
         try
         {
             var report = UpgradeInPlace(d.gameObject);
-            EditorUtility.DisplayDialog("Echo Portals", report.Replace("[Portal] ", "").Replace("[Echo Portals] ", ""), "OK");
+            PortalInstaller.Message(report.Replace("[Portal] ", "").Replace("[Echo Portals] ", ""));
         }
         catch (Exception e)
         {
             const string message = "Couldn't prepare or back up the install materials. Check that the project folder is writable and has enough space.";
             Debug.LogError("[Echo Portals] " + message + "\n" + e);
-            EditorUtility.DisplayDialog("Echo Portals", message, "OK");
+            PortalInstaller.Message(message);
         }
     }
 }

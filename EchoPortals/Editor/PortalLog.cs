@@ -13,7 +13,7 @@ using VRC.SDKBase.Editor.BuildPipeline;
 // Logs/EchoPortals/last-build.txt with the question: it holds no account data, only your project's names and versions.
 public static class PortalLog
 {
-    public const string ToolVersion = "0.2.10";
+    public const string ToolVersion = "0.2.11";
     static string file, avatarName;
     static int errors;
     static bool pointed;
@@ -133,7 +133,8 @@ public static class PortalLog
     [MenuItem("Tools/Echo Portals/Open the last build log")]
     static void Open()
     {
-        if (File.Exists(Last)) EditorUtility.RevealInFinder(Last);
+        if (Application.isBatchMode) Debug.Log(File.Exists(Last) ? Last : "No Echo Portals build log yet.");
+        else if (File.Exists(Last)) EditorUtility.RevealInFinder(Last);
         else EditorUtility.DisplayDialog("Echo Portals", "No build log yet: enter play mode or build the avatar once.", "OK");
     }
 }

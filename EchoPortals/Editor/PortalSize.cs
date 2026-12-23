@@ -80,6 +80,76 @@ public static class PortalSize
         EditorUtility.SetDirty(fx);
     }
 
+    // Repair only Echo's references on this build copy, after MA and before VRCFury samples Size.
+    internal static void RebindForBuild(GameObject avatar)
+    {
+        var root = avatar.transform;
+        var rig = root.Find(PortalBuilder.RigName);
+        var recorded = PortalRootBones.RecordedCopies(root);
+        if (!rig || recorded == null || !PortalGuard.Repairable(avatar)) return;
+        // Each layout edit can leave these assets in different generations of Clips.
+        bool Generated(string path, string file) => path.StartsWith(PortalPaths.Generated + "/", StringComparison.Ordinal)
+            && path.EndsWith("/" + file, StringComparison.Ordinal);
+
+        Dictionary<Renderer, string> paths = null;
+        ILookup<string, Renderer> occupied = null;
+        List<SkinnedMeshRenderer> targets = null;
+
+        AnimationClip Repair(AnimationClip clip, string property)
+        {
+            var bindings = AnimationUtility.GetCurveBindings(clip).Where(b =>
+                b.type == typeof(SkinnedMeshRenderer) && b.propertyName == "material." + property).ToArray();
+            // A surviving path, even a shared one, retains exactly its old binding.
+            var missing = bindings.Where(b => b.path.Length > 0 && !root.Find(b.path)).ToArray();
+            if (missing.Length == 0) return null;
+            // Only a missing path needs the duplicate-path and ambiguous-name checks.
+            paths ??= root.GetComponentsInChildren<Renderer>(true).ToDictionary(r => r, r => AnimationUtility.CalculateTransformPath(r.transform, root));
+            occupied ??= paths.ToLookup(p => p.Value, p => p.Key);
+            var lost = missing.Where(b => !occupied.Contains(b.path))
+                .ToLookup(b => b.path.Substring(b.path.LastIndexOf('/') + 1));
+            if (lost.Count == 0) return null;
+            targets ??= PortalBuilder.Wearers(root, rig).Where(recorded.ContainsKey).ToList();
+            AnimationClip copy = null;
+            var bound = new HashSet<string>(bindings.Select(b => b.path));
+            foreach (var group in targets.Where(w => !bound.Contains(paths[w])).GroupBy(w => w.name))
+            {
+                if (group.Count() != 1 || lost[group.Key].Count() != 1) continue;
+                var w = group.First();
+                if (!PortalRigid.Unique(w.transform, root) || occupied[paths[w]].Count() != 1 ||
+                    property == PortalShaderPatch.HideProp && PortalBuilder.EchoPuppet(w.transform, root)) continue;
+                var old = lost[group.Key].Single();
+                copy ??= UnityEngine.Object.Instantiate(clip);
+                copy.name = clip.name;
+                AnimationUtility.SetEditorCurve(copy, old, null);
+                var moved = old;
+                moved.path = paths[w];
+                AnimationUtility.SetEditorCurve(copy, moved, AnimationUtility.GetEditorCurve(clip, old));
+            }
+            return copy;
+        }
+
+        foreach (var (host, wrapper, clip) in PortalMenu.Clips(rig.gameObject))
+            if (clip && Generated(AssetDatabase.GetAssetPath(clip), "Size.anim") &&
+                Repair(clip, PortalShaderPatch.SizeProp) is AnimationClip moved)
+                PortalMenu.SetClip(host, wrapper, moved);
+        if (!PortalFull.Installed(rig)) return;
+        foreach (var (comp, _, slot, source) in PortalInstaller.FullControllers(rig.gameObject).ToList())
+        {
+            if (!(source is AnimatorController ctrl) || !Generated(AssetDatabase.GetAssetPath(ctrl), "FullPortal.controller")) continue;
+            AnimatorOverrideController overrides = null;
+            foreach (var gate in ctrl.animationClips.Distinct())
+            {
+                var file = AssetDatabase.GetAssetPath(gate);
+                if (!Generated(file, "FullModeA.anim") && !Generated(file, "FullModeB.anim")) continue;
+                var replacement = Repair(gate, PortalShaderPatch.HideProp);
+                if (!replacement) continue;
+                overrides ??= new AnimatorOverrideController(ctrl) { name = ctrl.name };
+                overrides[gate] = replacement;
+            }
+            if (overrides) PortalInstaller.AssignController(comp, slot, overrides);
+        }
+    }
+
     static IEnumerable<Transform> Portals(Transform rig) => new[] { rig.Find("PortalA") }.Concat(PortalExits.All(rig))
         .Concat(rig.Cast<Transform>().Where(t => t.name.StartsWith("CloneA", StringComparison.Ordinal) || t.name.StartsWith("CloneB", StringComparison.Ordinal)))
         .Where(t => t);

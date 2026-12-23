@@ -69,10 +69,45 @@ public static class PortalSwapBuild
     static bool SpsAlike(Material w, Material c) => PortalShaders.Cut(w) != PortalShaders.LilToon || w.HasProperty(SpsBake) == c.HasProperty(SpsBake);
     const string SpsBake = "_SPS_Bake";
 
+    internal static readonly HashSet<string> MaTargets = new();
+    internal static bool UnsafeTarget(Material m)
+    {
+        if (!m) return false;
+        if (!m.shader || PortalPoiyomi.Locked(m) || m.GetTag("AllLockedGUIDS", false, "") != "") return true;
+        if (PortalShaders.For(m) == null) return true;
+        int i = m.shader.FindPropertyIndex("_ShaderOptimizerEnabled");
+        return i >= 0 && (m.shader.GetPropertyDefaultFloatValue(i) == 1 || m.GetFloat("_ShaderOptimizerEnabled") == 1);
+    }
+
+    // Only added MA rows need an early menu-swap cut, before VRCFury can lock the target.
+    internal static Material SwapTarget(Material source, string owner)
+    {
+        Material input = null;
+        try
+        {
+            var backend = PortalShaders.Named(source);
+            if (backend == null || UnsafeTarget(source) || PortalShaders.Cut(source) != null) return null;
+            input = PortalPoiyomi.DetachedCopy(source, source.name);
+            var shader = AssetDatabase.GetAssetPath(input.shader);
+            if (string.IsNullOrEmpty(shader)) return null;
+            var key = owner + PortalBuildClips.Key(source) + AssetDatabase.GetAssetDependencyHash(shader) + EditorJsonUtility.ToJson(input);
+            var name = Safe(source.name) + " MA " + PortalShaderPatch.TextKey(key);
+            MaTargets.Add(name);
+            var saved = AssetDatabase.LoadAssetAtPath<Material>($"{Folder}/{name}.mat");
+            if (!saved) return Fresh(backend, source, name);
+            if (!saved.shader || !backend.IsCut(saved) || backend.Inverted(saved)) return null;
+            if (!PortalPoiyomi.Locked(saved)) return saved;
+            var original = saved.GetTag("OriginalShaderGUID", false, "");
+            return AssetDatabase.GUIDToAssetPath(original) == shader ? saved : null;
+        }
+        catch (Exception) { return null; }
+        finally { if (input) UnityEngine.Object.DestroyImmediate(input); }
+    }
+
     // Restoration runs before NDMF. Keep the same asset for later default-on toggles and swap keys.
     internal static void Begin()
     {
-        uncuts.Clear(); kept.Clear(); pathOwner.Clear();
+        uncuts.Clear(); kept.Clear(); pathOwner.Clear(); MaTargets.Clear();
     }
 
     static bool NeedsUncut(Material m) => m && (PortalShaders.Cut(m) != null || PortalPoiyomi.LockedLegacy(m)
@@ -137,8 +172,8 @@ public static class PortalSwapBuild
         var copyRoots = PortalExits.Copies(rig);
         // bodies that wear YOUR materials (cut like you): the full-portaling twin and each clone body (as in PortalSwaps)
         var wearerLikeRoots = rig.Cast<Transform>().Where(t => t.name == "Twin" || Regex.IsMatch(t.name, @"^Clone\d+$")).ToList();
-        var wearer = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-            .Where(s => !s.transform.IsChildOf(rig) && s.rootBone && s.rootBone.name == "FrameA" && s.rootBone.IsChildOf(rig))
+        // Build-time swap keys can only target an unambiguous renderer path.
+        var wearer = PortalBuilder.Wearers(root, rig)
             .GroupBy(s => P(s.transform)).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
         // copies paired by name (PortalBuilder.CopyPairs: a qualified "Back (Hair B)" next to a plain "Back")
         var copiesOf = PortalBuilder.CopiesByWearer(copyRoots, wearer.Values.ToList(), root).ToDictionary(kv => kv.Key, kv => kv.Value
@@ -323,7 +358,18 @@ public static class PortalSwapBuild
         var path = $"{folder}/{fileName}.mat";
         for (int n = 2; pathOwner.TryGetValue(path, out var owner) && owner != src; n++) path = $"{folder}/{fileName} {n}.mat";
         pathOwner[path] = src;
-        return PortalShaders.SaveCopy(tmp, path, AssetDatabase.LoadAssetAtPath<Material>(path));
+        var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (folder == Folder + "/Copy" && MaTargets.Contains(src.name))
+        {
+            // Compare the input before Thry strips properties from the saved variant.
+            tmp.name = System.IO.Path.GetFileNameWithoutExtension(path);
+            MaTargets.Add(tmp.name);
+            var key = PortalShaderPatch.TextKey(EditorJsonUtility.ToJson(tmp));
+            tmp.SetOverrideTag("EchoMAInput", key);
+            if (existing && existing.shader && existing.GetTag("EchoMAInput", false) == key &&
+                (PortalPoiyomi.Locked(existing) || EditorJsonUtility.ToJson(existing) == EditorJsonUtility.ToJson(tmp))) return existing;
+        }
+        return PortalShaders.SaveCopy(tmp, path, existing);
     }
 
     static string Safe(string s) => string.Concat(s.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
