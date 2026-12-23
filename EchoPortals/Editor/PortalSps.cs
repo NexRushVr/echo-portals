@@ -149,8 +149,8 @@ public static class PortalSps
         var root = avatar.transform;
         var rig = root.Find(PortalBuilder.RigName);
         if (!rig) return null;
-        bool marked = PortalRootBones.Marked(rig);
-        bool OnRig(Transform t) => t == rig || t.IsChildOf(rig) || marked && PortalBuilder.EchoPuppet(t, root);
+        // A clone's SPS parts are never yours, also when the clones came after Echo Portals (no marker on the rig then).
+        bool OnRig(Transform t) => t == rig || t.IsChildOf(rig) || PortalBuilder.EchoPuppet(t, root);
         var allBakes = root.GetComponentsInChildren<Transform>(true).Where(t => IsBake(t) && !OnRig(t)).ToArray();
         if (allBakes.Length == 0) return "[Portal] SPS: none on this avatar";
         var anim = avatar.GetComponent<Animator>();

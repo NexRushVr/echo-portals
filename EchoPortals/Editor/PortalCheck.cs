@@ -191,7 +191,7 @@ public static class PortalCheck
         var toy = PortalBuilder.Toys(root);
         var whole = PortalBuilder.WholeParts(avatar, rig);
         var outside = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-            .Where(s => !s.transform.IsChildOf(rig) && !installed.Contains(s) && (!marked || !PortalBuilder.EchoPuppet(s.transform, root)) && s.sharedMesh && !whole.Contains(s) && !toy(s)
+            .Where(s => !s.transform.IsChildOf(rig) && !installed.Contains(s) && !PortalBuilder.EchoPuppet(s.transform, root) && s.sharedMesh && !whole.Contains(s) && !toy(s)
                         && s.sharedMaterials.Any(m => PortalShaders.Named(m) != null)
                         && CanShow(s.transform) && (s.enabled || toggled.Contains(AnimationUtility.CalculateTransformPath(s.transform, root))))
             .Select(s => s.name).ToList();

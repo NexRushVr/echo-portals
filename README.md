@@ -4,6 +4,16 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.12
+
+One fix for avatars with SPS and Echo Easy clones on VRCFury 1.1542 or older. It affects you if you added the clones after
+Echo Portals, or if you installed Echo Portals with v0.2.9 or older. The upload no longer stops, and a clone's toy no longer
+shows up a second time at the orange exit. Build and upload again; you don't need to reinstall.
+Tested in Unity, not in VRChat yet.
+
+Did you add clones after Echo Portals and then turn on full portaling with v0.2.11 or older? Turn it off and on again once in
+the Planner (Apply each time). This removes unused copies of the clones.
+
 ## New in v0.2.11
 
 Twelve fixes for avatars you change after installing Echo Portals. Tested in Unity, not in VRChat yet.
@@ -44,7 +54,7 @@ This is still an early prototype. Back up your project before you install.
 
 ![The two rings with their in/out arrows and level gauges](https://raw.githubusercontent.com/NexRushVr/echo-portals/main/docs/rings.png)
 
-**Going back to an older version?** [Remove Echo Portals with v0.2.11 first](#going-back-to-an-older-version). Older versions may miss the install record or restore another avatar's materials.
+**Going back to an older version?** [Remove Echo Portals with v0.2.11 or newer first](#going-back-to-an-older-version). Older versions may miss the install record or restore another avatar's materials.
 
 ## What it does
 
@@ -279,7 +289,7 @@ on each affected mesh. Put your originals back before installing again. See [Rem
 ### Going back to an older version
 
 1. Back up the project and save any edits to generated materials separately. Keep the locked shaders and the `Generated` folder.
-2. With v0.2.11 still installed, select each avatar and choose **Tools > Echo Portals > Remove from selected avatar**.
+2. With v0.2.11 or newer still installed, select each avatar and choose **Tools > Echo Portals > Remove from selected avatar**.
    For installs made before v0.2.11, use the avatar's original name. Check the restored materials and controllers, then save the scenes and prefabs.
 3. Switch the package to the older version before entering Play Mode or building. Install Echo Portals again on each avatar.
    This also applies to 0.2.5 and earlier. To recover an entire old setup instead, open a separate project backup from before the upgrade.
@@ -402,8 +412,9 @@ To send parts through:
   sit in the wrong place on the copy. Echo doesn't notice this.
 - **Several SPS plugs on one avatar** go through the portal together, when the first one does.
 - **Echo Easy on the same avatar:** use [Echo Easy 0.2.5](https://github.com/NexRushVr/echo-easy/releases/tag/v0.2.5)
-  or newer; then the order doesn't matter. With older versions, add the clones first and install Echo Portals after them, and with
-  SPS also untick "can swap" for the loop clones in *Tools > Echo Easy* (then *Update clones*), or the build usually stops.
+  or newer; then the order doesn't matter. (Up to v0.2.11, the upload could stop with SPS on VRCFury 1.1542 or older if the
+  clones came after Echo Portals, or if Echo Portals was installed with v0.2.9 or older. v0.2.12 fixes it with the next build.)
+  With older versions of Echo Easy, add the clones first and install Echo Portals after them, and with SPS also untick "can swap" for the loop clones in *Tools > Echo Easy* (then *Update clones*), or the build usually stops.
   Up to v0.2.9, a portal copy could stay visible after you swapped places with a clone, with full portaling the clones could
   disappear while you were in the orange ring, and a clone that walked more than about 3 m could be hidden too early. In v0.2.8 and
   v0.2.9 the upload could also stop when you had ticked a rigid part of yours in the Planner and could swap places with a clone.

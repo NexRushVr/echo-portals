@@ -52,7 +52,8 @@ public static class PortalFull
         }
         var wearer = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
             .Where(s => !s.transform.IsChildOf(rig) && s.rootBone && s.rootBone.name == "FrameA").ToList();
-        if (PortalRootBones.Marked(rig)) wearer.RemoveAll(w => PortalBuilder.EchoPuppet(w.transform, root.transform));
+        // clones added after Echo Portals bring their own "FrameA"
+        wearer.RemoveAll(w => PortalBuilder.EchoPuppet(w.transform, root.transform));
 
         // InB: your hips relative to orange
         var inB = pB.Find("InB");
