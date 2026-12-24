@@ -57,7 +57,8 @@ public sealed class PortalBuildBounds : IVRCSDKPreprocessAvatarCallback
         var spaces = PortalRigid.Get(avatar)?.spaces;
         int skipped = spaces?.skipped ?? 0;
         int optional = spaces?.automatic ?? PortalBoneParents.Outside(avatar, rig, cons, out skipped);
-        if (spaces == null) cons += optional;
+        // counted again: Outside may also have dropped some of the bone trim's extras
+        if (spaces == null) cons = avatar.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Length;
         try { PortalBoneParents.WarnLoose(avatar.transform, rig); }
         catch (Exception e) { Debug.LogWarning("[Portal] Couldn't check the copy's bones: " + e.Message); }
         int contacts = avatar.GetComponentsInChildren<VRC.Dynamics.ContactBase>(true).Length;
@@ -85,12 +86,26 @@ public sealed class PortalBuildBounds : IVRCSDKPreprocessAvatarCallback
             (optional + skipped + writers > 0 ? $"|{optional}|{skipped}" : "") + (writers > 0 ? $"|{writers}" : ""));
         if (cons > 2000 || contacts > 256)
         {
+            int clones = avatar.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Count(c => OnClone(c.transform, avatar.transform));
+            var extra = new List<string>();   // each of these is one more copy of the body
+            if (PortalExits.All(rig).Count > 1) extra.Add("remove extra exits");
+            if (rig.Find("Clone1")) extra.Add("remove the clone");
+            if (PortalFull.Installed(rig)) extra.Add("turn full portaling off");
             PortalLog.Failed("VRChat limits", new Exception($"Your avatar has {cons} constraints (VRChat allows 2,000) and {contacts} contacts (allows 256). " +
-                (cons > 2000 ? "Remove extra exits or the clone in " + PortalPlanner.MenuPath + ". " : "") +
-                (contacts > 256 ? "Turn full portaling off in " + PortalPlanner.MenuPath + " if you use it, or remove contacts (SPS sockets, touch toys) from the avatar." : "")));
+                (cons > 2000 && clones > 0 ? $"Your Echo Easy clones use {clones} of the constraints. Use fewer clones in Tools > Echo Easy. " : "") +
+                (cons > 2000 && extra.Count > 0 ? $"In {PortalPlanner.MenuPath} you can {string.Join(" or ", extra)}. " : "") +
+                (cons > 2000 && clones == 0 && extra.Count == 0 ? "Remove outfits you don't use, or parts with many moving bones. " : "") +
+                (contacts > 256 ? (PortalFull.Installed(rig) ? "Turn full portaling off in " + PortalPlanner.MenuPath + ", or remove" : "Remove") + " contacts (SPS sockets, touch toys) from the avatar." : "")));
             return false;
         }
         return true;
+    }
+
+    static bool OnClone(Transform t, Transform root)
+    {
+        for (; t && t != root; t = t.parent)
+            if (t.parent == root && (t.name == "OCEchoRig" || System.Text.RegularExpressions.Regex.IsMatch(t.name, @"\AEcho(0[1-9]|10|Live)_"))) return true;
+        return false;
     }
 
     // After Echo Easy rebuilds outfits, the UV4 bake and the shader patch. Keep the

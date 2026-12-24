@@ -80,14 +80,18 @@ public static class PortalFull
         var twinCopy = new GameObject("Copy").transform; twinCopy.SetParent(twin, false);
         // the twin's meshes take exit 1's copy names, so they pair with their wearer like every copy does
         var exit1 = PortalBuilder.CopyPairs(pB.Find("Copy"), wearer, root.transform);
+        // The build compares your parts with how they were at install (PortalMirror), so the twin starts from that state too.
+        var states = PortalInstaller.Resting(root)?.Where(r => r?.path != null).ToLookup(r => r.path);
         foreach (var w in wearer)
         {
+            var rows = states?[P(w.transform)].Take(2).ToList();
+            var rest = rows?.Count == 1 && PortalRigid.Unique(w.transform, root.transform) ? rows[0] : null;
             var go = new GameObject(exit1.TryGetValue(w, out var c1) ? c1.name : w.name); go.transform.SetParent(twinCopy, false);
-            go.SetActive(w.gameObject.activeSelf);
+            go.SetActive(rest?.active ?? w.gameObject.activeSelf);
             var s = go.AddComponent<SkinnedMeshRenderer>();
             EditorUtility.CopySerialized(w, s);
             s.sharedMesh = w.sharedMesh; s.bones = w.bones;
-            s.enabled = w.enabled && PortalBuilder.ActiveUnder(w.transform.parent, root.transform);
+            s.enabled = rest?.enabled ?? (w.enabled && PortalBuilder.ActiveUnder(w.transform.parent, root.transform));
             // slots the portal can't cut never hide on you, so on the twin they'd draw twice: blank them
             s.sharedMaterials = w.sharedMaterials.Select(m => PortalShaders.Named(m) != null ? m : PortalBuilder.Nothing()).ToArray();
             for (int i = 0; i < w.sharedMesh.blendShapeCount; i++) s.SetBlendShapeWeight(i, w.GetBlendShapeWeight(i));

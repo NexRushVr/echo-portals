@@ -16,6 +16,36 @@ using VRC.SDKBase.Editor.BuildPipeline;
 // constraint.
 public static class PortalBoneTrim
 {
+    // later steps (parts outside the skeleton, rigid parts) still need constraints
+    const int Reserve = 300;
+    static readonly System.Text.RegularExpressions.Regex MergedId =
+        new System.Text.RegularExpressions.Regex(@"(?:\$[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})+\z");
+
+    // What the last trim kept or added beyond v0.2.12. Outside takes it back if its own parts wouldn't fit otherwise.
+    static GameObject extrasOn;
+    static readonly List<VRCScaleConstraint> extraScales = new List<VRCScaleConstraint>();
+    static readonly List<VRCParentConstraint> extraLinks = new List<VRCParentConstraint>();
+    internal static int Extras(GameObject avatar) => extrasOn && extrasOn == avatar ? extraScales.Count(s => s) + extraLinks.Count(c => c) : 0;
+
+    internal static void DropExtras(bool rigid = false)
+    {
+        var names = extraScales.Where(s => s).Select(s => s.name).Concat(extraLinks.Where(c => c).Select(c => c.name)).Distinct().ToList();
+        foreach (var s in extraScales) if (s) UnityEngine.Object.DestroyImmediate(s);
+        foreach (var c in extraLinks) if (c) Bake(c);
+        extraScales.Clear(); extraLinks.Clear();
+        if (names.Count > 0) Debug.LogWarning("[Portal] These bones won't move or change size on the portal copy: " +
+            string.Join(", ", names.Take(8)) + (names.Count > 8 ? $" (+{names.Count - 8} more)" : "") +
+            (rigid ? ". Echo can't copy that while rigid parts are ticked in the Planner."
+                   : $". The avatar is close to VRChat's limit of {PortalPlanner.ConstraintCap} constraints."));
+    }
+
+    static void Bake(VRCParentConstraint c)
+    {
+        var from = c.Sources[0].SourceTransform;
+        c.transform.localPosition = from.localPosition; c.transform.localRotation = from.localRotation; c.transform.localScale = from.localScale;
+        UnityEngine.Object.DestroyImmediate(c);
+    }
+
     public static string Apply(GameObject avatar) => Apply(avatar, null);
 
     // A late optional pass trims only its own links. Leave all earlier results and the world/local relays alone.
@@ -61,23 +91,25 @@ public static class PortalBoneTrim
         foreach (var c in avatar.GetComponentsInChildren<Component>(true).OfType<UnityEngine.Animations.IConstraint>()) moving.Add(((Component)c).transform);
 
         int curves = 0;
-        void Scan(IEnumerable<AnimationClip> clips, Transform from)
+        // bones only an Animator of their own moves (wings, a tail), and the ones it scales
+        var own = new HashSet<Transform>();
+        var ownScaled = new HashSet<Transform>();
+        void Scan(IEnumerable<AnimationClip> clips, Transform from, HashSet<Transform> into, HashSet<Transform> sizes)
         {
             foreach (var clip in clips)
                 foreach (var b in AnimationUtility.GetCurveBindings(clip))
                 {
                     if (b.type != typeof(Transform)) continue;
                     var t = b.path.Length == 0 ? from : from.Find(b.path);
-                    if (t && moving.Add(t)) curves++;
-                    if (t && b.propertyName.StartsWith("m_LocalScale", StringComparison.Ordinal)) scaled.Add(t);
+                    if (t && into.Add(t)) curves++;
+                    if (t && b.propertyName.StartsWith("m_LocalScale", StringComparison.Ordinal)) sizes.Add(t);
                 }
         }
-        Scan(PortalBuildClips.Clips(d), root);
+        Scan(PortalBuildClips.Clips(d), root, moving, scaled);
         // a prop can have its own Animator (a rifle's bolt)
-        if (links != null)
-            foreach (var a in avatar.GetComponentsInChildren<Animator>(true))
-                if (a.transform != root && !a.transform.IsChildOf(rig) && a.runtimeAnimatorController)
-                    Scan(a.runtimeAnimatorController.animationClips.Where(x => x), a.transform);
+        foreach (var a in avatar.GetComponentsInChildren<Animator>(true))
+            if (a.transform != root && !a.transform.IsChildOf(rig) && a.runtimeAnimatorController && (links != null || !PortalBuilder.EchoPuppet(a.transform, root)))
+                Scan(a.runtimeAnimatorController.animationClips.Where(x => x), a.transform, links != null ? moving : own, links != null ? scaled : ownScaled);
         moving.Remove(null);
 
         // copied bones: a local-space parent constraint with one source, a wearer transform of the same name, under an
@@ -86,12 +118,30 @@ public static class PortalBoneTrim
         var flips = PortalExits.All(rig).Concat(PortalExits.Clones(rig)).Concat(PortalExits.FullParts(rig)).SelectMany(e => new[] { e.Find("Flip"), e.Find("Body") }).Where(f => f).ToList();
         if (existing != null) links.AddRange(existing);
         int removed = 0, kept = 0, scaleAdded = 0;
+        // New since v0.2.13. Used only while there is plenty of room below VRChat's limit.
+        bool full = links == null && projected == null;
+        if (full) { extrasOn = avatar; extraScales.Clear(); extraLinks.Clear(); }
+        VRCScaleConstraint AddScale(VRCParentConstraint c, Transform from)
+        {
+            // a parent constraint carries no scale: limb scaling would make the copy's arms / legs a few % off (1.5 cm at the hand)
+            var sc = c.gameObject.AddComponent<VRCScaleConstraint>();
+            sc.Sources.Add(new VRCConstraintSource(from, 1f, Vector3.zero, Vector3.zero));
+            sc.SolveInLocalSpace = true; sc.GlobalWeight = 1; sc.Locked = true; sc.IsActive = true;
+            return sc;
+        }
         foreach (var c in links ?? (IEnumerable<VRCParentConstraint>)rig.GetComponentsInChildren<VRCParentConstraint>(true))
         {
             if (!flips.Any(f => c.transform.IsChildOf(f)) || !c.SolveInLocalSpace || c.Sources.Count != 1) continue;
             var src = c.Sources[0].SourceTransform;
             bool rigid = existing?.Contains(c) == true;
-            if (!src || src.IsChildOf(rig) || !src.IsChildOf(root) || src.name != c.transform.name && !rigid) continue;
+            if (!src || src.IsChildOf(rig) || !src.IsChildOf(root)) continue;
+            if (src.name != c.transform.name && !rigid)
+            {
+                // Modular Avatar adds an ID to the name of a merged outfit bone. Its link stays; only its size was missing.
+                if (full && (scaled.Contains(src) || ownScaled.Contains(src)) && !c.GetComponent<VRCScaleConstraint>() &&
+                    MergedId.Replace(src.name, "") == c.transform.name) extraScales.Add(AddScale(c, src));
+                continue;
+            }
             bool addScale = (scaled.Contains(src) || (rigid || links != null) && src.GetComponent<UnityEngine.Animations.ScaleConstraint>()) && !c.GetComponent<VRCScaleConstraint>();
             if (projected != null)
             {
@@ -101,19 +151,30 @@ public static class PortalBoneTrim
             }
             if (addScale)
             {
-                // a parent constraint carries no scale: limb scaling would make the copy's arms / legs a few % off (1.5 cm at the hand)
-                var sc = c.gameObject.AddComponent<VRCScaleConstraint>();
+                var sc = AddScale(c, src);
                 if (rigid) scales.Add(sc);
-                sc.Sources.Add(new VRCConstraintSource(src, 1f, Vector3.zero, Vector3.zero));
-                sc.SolveInLocalSpace = true; sc.GlobalWeight = 1; sc.Locked = true; sc.IsActive = true;
                 scaleAdded++;
             }
+            else if (full && ownScaled.Contains(src) && !c.GetComponent<VRCScaleConstraint>()) extraScales.Add(AddScale(c, src));
             if (rigid || moving.Contains(src)) { kept++; continue; }
-            c.transform.localPosition = src.localPosition; c.transform.localRotation = src.localRotation; c.transform.localScale = src.localScale;
-            UnityEngine.Object.DestroyImmediate(c);
+            if (full && own.Contains(src)) { extraLinks.Add(c); continue; }
+            Bake(c);
             removed++;
         }
         int total = avatar.GetComponentsInChildren<VRCConstraintBase>(true).Length;
+        // With rigid parts this runs early, and how many constraints come later isn't known yet.
+        bool early = PortalRigid.Get(avatar)?.spaces != null;
+        if (full)
+        {
+            if (Extras(avatar) > 0 && (early || total +
+                avatar.GetComponentsInChildren<Component>(true).OfType<UnityEngine.Animations.IConstraint>().Count() > PortalPlanner.ConstraintCap - Reserve))
+            {
+                removed += extraLinks.Count;
+                DropExtras(rigid: early);
+                total = avatar.GetComponentsInChildren<VRCConstraintBase>(true).Length;
+            }
+            kept += extraLinks.Count; scaleAdded += extraScales.Count;
+        }
         projected?.Invoke(total + scaleAdded - removed);
         return $"[Portal] bone trim: {removed} copied-bone constraints removed (static wearer bones), {kept} kept (moving: humanoid, {pbs} PhysBones, constraints, {curves} clip-animated transforms); {scaleAdded} scale constraints added (limb scaling on {scaled.Count} bones); avatar now {total} constraints";
     }

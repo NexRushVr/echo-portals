@@ -210,7 +210,7 @@ public static class PortalBuilder
 
     // a VRCFury component on this object holds a "Delete During Upload" feature (its current single feature, or one in the
     // older feature list); found by type name, so nothing matches without VRCFury
-    static bool DeletedDuringUpload(Transform t)
+    internal static bool DeletedDuringUpload(Transform t)
     {
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
         bool Deletes(object f) => f != null && f.GetType().FullName == "VF.Model.Feature.DeleteDuringUpload";

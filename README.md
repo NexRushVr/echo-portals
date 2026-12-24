@@ -4,6 +4,27 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.13
+
+Fixes for combinations we went looking for ourselves. Tested in Unity, not in VRChat yet.
+
+**On your next build**
+
+- Outfits you leave out of the upload (tagged EditorOnly, or with VRCFury's Delete During Upload) no longer stay on the copy.
+- The upload no longer stops when the first animated VRCFury toggle on your avatar is set to Quest only.
+- Toggles that resize a bone of a Modular Avatar outfit also work on the copy, and wings, ears or tails with their own Animator
+  move there too. This takes extra constraints. Close to VRChat's limit, or with rigid parts ticked in the Planner, Echo leaves
+  these parts as they were and warns you.
+- Installed with v0.2.11 or newer: a deleted outfit no longer stays on the copy while an Echo Easy clone still wears it.
+
+**When you install or add something**
+
+- Full portaling added while an outfit is hidden: the outfit no longer goes missing on you when you show it again. If you already
+  have this, turn full portaling off and on again once in the Planner (Apply each time). If you installed Echo Portals with v0.2.10
+  or older, use Remove, then Install once instead, and then turn full portaling on.
+- The portals no longer start at half size when the avatar's first animated toggle was made with an old VRCFury version. If yours
+  do, move the Size slider, or remove and install again.
+
 ## New in v0.2.12
 
 One fix for avatars with SPS and Echo Easy clones on VRCFury 1.1542 or older. It affects you if you added the clones after
@@ -410,6 +431,7 @@ To send parts through:
   *Modular Avatar > Manual Bake Avatar*, then install Echo Portals on the baked copy.
 - **Changed an outfit's Merge Armature settings after installing Echo?** Remove Echo Portals and install it again, or the outfit can
   sit in the wrong place on the copy. Echo doesn't notice this.
+- **An outfit with an SPS plug on its own skeleton** doesn't go through the portal yet; only the toy does.
 - **Several SPS plugs on one avatar** go through the portal together, when the first one does.
 - **Echo Easy on the same avatar:** use [Echo Easy 0.2.5](https://github.com/NexRushVr/echo-easy/releases/tag/v0.2.5)
   or newer; then the order doesn't matter. (Up to v0.2.11, the upload could stop with SPS on VRCFury 1.1542 or older if the

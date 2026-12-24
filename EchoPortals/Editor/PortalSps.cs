@@ -533,7 +533,7 @@ public static class PortalSps
         if (contacts > 256)
         {
             Debug.LogWarning(line);   // the numbers behind it, for the build log
-            throw new Exception($"Your avatar has {contacts} contacts, VRChat allows 256. Turn full portaling off in the Planner if you use it, or remove contacts (SPS sockets, touch toys) from the avatar.");
+            throw new Exception($"Your avatar has {contacts} contacts, VRChat allows 256. " + (PortalFull.Installed(rig) ? "Turn full portaling off in the Planner, or remove" : "Remove") + " contacts (SPS sockets, touch toys) from the avatar.");
         }
         // constraints are checked at the end of the build (PortalBuildBounds), after PortalBoneTrim removed the static ones
         return line;

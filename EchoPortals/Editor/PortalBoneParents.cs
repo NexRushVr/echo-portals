@@ -477,6 +477,13 @@ public static class PortalBoneParents
             PortalBoneTrim.Apply(avatar, links, existing, scales);
             int total = avatar.GetComponentsInChildren<VRCConstraintBase>(true).Length;
             int all = total + spaces.reserve + avatar.GetComponentsInChildren<UnityEngine.Animations.IConstraint>(true).Length;
+            // A part that stays at the ring is worse than a bone that doesn't move on the copy.
+            int extra = pivot ? 0 : PortalBoneTrim.Extras(avatar);
+            if (extra > 0 && all > PortalPlanner.ConstraintCap && all - extra <= PortalPlanner.ConstraintCap)
+            {
+                PortalBoneTrim.DropExtras();
+                total -= extra; all -= extra; before -= extra;
+            }
             if (all <= PortalPlanner.ConstraintCap)
             {
                 foreach (var c in existing) c.transform.localScale = c.Sources[0].SourceTransform.localScale;

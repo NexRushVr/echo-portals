@@ -1,14 +1,14 @@
 # Echo Portals: status
 
-*Last updated: December 23, 2026*
+*Last updated: December 24, 2026*
 
 This page says where Echo Portals stands: what has been tested, what hasn't, and what comes next. It is updated whenever that changes.
 
 ## Current version
 
-**Stable: [v0.2.12](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.12).** Fixes uploads that stopped on avatars with SPS and Echo Easy clones, when the clones were added after Echo Portals or Echo Portals was installed with v0.2.9 or older. [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11) fixed twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
+**Stable: [v0.2.13](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.13).** Fixes problems we found by testing combinations: outfits left out of the upload, Quest-only toggles, resized and self-animated outfit bones, full portaling added later. [v0.2.12](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.12) fixed uploads that stopped on avatars with SPS and Echo Easy clones, when the clones were added after Echo Portals or Echo Portals was installed with v0.2.9 or older. [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11) fixed twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
 
-If something is worse for you than in v0.2.11, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
+If something is worse for you than in v0.2.12, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
 
 Get it from GitHub or VCC/ALCOM. BOOTH and Jinxxy are updated after GitHub, so check the version shown there. Not sure if you need it? The [README table](README.md#which-version-should-i-use) shows which setups were broken in v0.2.4.
 
@@ -79,6 +79,21 @@ In these tests the parts on the copy were within 0.01 mm of where they are on yo
 Our test avatars without these setups came out the same as before: 27 outfit setups, and on Poiyomi one avatar without SPS, one with menu clothes, one with an SPS 2 toy and one with an SPS 2 plug in the body mesh.
 
 One thing the tests still show: on a Poiyomi outfit with a Mesh Cutter whose original root bone Modular Avatar removes, Poiyomi effects that use the mesh's own space (such as some dissolves and gradients) can sit differently on that outfit. The build log names it. This isn't new.
+
+## What v0.2.13 changes, and where it was tested
+
+| Change | Which avatars | Tested in Unity | Tested in VRChat |
+|---|---|---|---|
+| Outfits tagged EditorOnly or Delete During Upload no longer stay on the copy | all, with the next build | yes, VRCFury 1.1437.0 and 1.1563.0 | not yet |
+| A Quest-only first toggle no longer stops the upload | all, with the next build | yes, VRCFury 1.1437.0 and 1.1563.0 | not yet |
+| Toggles that resize a bone of a Modular Avatar outfit work on the copy | all with room for the extra constraints, with the next build | yes, VRCFury 1.1437.0 and 1.1563.0 | not yet |
+| Wings, ears or tails with their own Animator move on the copy | all with room for the extra constraints, with the next build | yes | not yet |
+| A deleted outfit no longer stays on the copy while an Echo Easy clone still wears it | installed with v0.2.11 or newer | yes | not yet |
+| Full portaling added while an outfit is hidden | installed with v0.2.11 or newer, when you add full portaling | yes | not yet |
+| Portals no longer start at half size with an old VRCFury toggle | new installs | yes | not yet |
+| Clearer limit message, two false warnings less with clones | all | yes | not needed, Unity only |
+
+Still open: an outfit with an SPS plug on its own skeleton doesn't go through the portal; only the toy does.
 
 ## What v0.2.12 changes, and where it was tested
 

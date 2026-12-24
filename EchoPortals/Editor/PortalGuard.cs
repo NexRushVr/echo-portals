@@ -248,6 +248,12 @@ public sealed class PortalGuardBuild : IVRCSDKPreprocessAvatarCallback
         var repaired = new List<string>();
         try { repaired = PortalGuard.Repair(avatar); }
         catch (Exception e) { Debug.LogWarning("[Echo Portals] pre-check: couldn't put the portal parts back to off: " + e.Message); }
+        try
+        {
+            int cleared = PortalGuard.Repairable(avatar) ? PortalMenu.ClearPlatforms(avatar.transform.Find(PortalBuilder.RigName)) : 0;
+            if (cleared > 0) Debug.Log($"[Echo Portals] {cleared} portal toggles were limited to one platform. This build uses them on every platform.");
+        }
+        catch (Exception e) { Debug.LogWarning("[Echo Portals] pre-check: couldn't read the toggles' platforms: " + e.Message); }
         string done = repaired.Count == 0 ? "" : "These parts of Echo Portals menu toggles were left in their \"on\" state in the scene:\n  - " +
             string.Join("\n  - ", repaired);
         string problem;

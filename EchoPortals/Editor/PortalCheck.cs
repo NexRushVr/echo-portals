@@ -22,6 +22,9 @@ public static class PortalCheck
         {
             var aao = avatar.GetComponents<MonoBehaviour>().FirstOrDefault(m => m && m.GetType().FullName == "Anatawa12.AvatarOptimizer.TraceAndOptimize");
             if (!aao) return null;
+            // Echo Easy switches it off on the build copy while the avatar has clones.
+            if (avatar.GetComponentsInChildren<MonoBehaviour>(true).Any(m => m && m.GetType().Name == "EchoEasySettings" &&
+                m.GetType().GetField("builtVersion")?.GetValue(m) is int built && built > 0)) return null;
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
             if (aao.GetType().GetField("removeUnusedObjects", flags)?.GetValue(aao) is true)
                 return "WARNING AAO Trace And Optimize can remove the blue portal's frame (FrameA), which stops the build. " +

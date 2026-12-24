@@ -683,6 +683,13 @@ public static class PortalInstaller
         return preview;
     }
 
+    // Copies whose part the build itself stripped (EditorOnly, Delete During Upload).
+    internal static void RetireCopies(Transform rig, HashSet<SkinnedMeshRenderer> hide)
+    {
+        foreach (var container in PortalExits.Copies(rig))
+            Retire(container, hide.Where(c => c && c.transform.IsChildOf(container)).ToList());
+    }
+
     static void Retire(Transform container, List<SkinnedMeshRenderer> hide)
     {
         if (hide.Count == 0) return;
@@ -728,11 +735,12 @@ public static class PortalInstaller
             if (rows == null)
             {
                 rows = SkinRecords(avatar);
-                skins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(s => !s.transform.IsChildOf(rig)).ToList();
+                // Echo Easy clones can still wear an outfit that is gone from you.
+                skins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(s => !s.transform.IsChildOf(rig) && !PortalBuilder.EchoPuppet(s.transform, root)).ToList();
                 var paths = new HashSet<string>(rows.Select(r => r.path));
                 live = skins.ToDictionary(s => s, s => AnimationUtility.CalculateTransformPath(s.transform, root));
                 qualified = new HashSet<string>(skins.Select(s => PortalBuilder.QualifiedName(s.transform, root)));
-                reverted = skins.Where(s => !wearers.Contains(s) && !PortalBuilder.EchoPuppet(s.transform, root))
+                reverted = skins.Where(s => !wearers.Contains(s))
                     .Any(s => !paths.Contains(live[s]) || s.sharedMaterials.Any(GeneratedMaterial));
             }
             var unmatched = reverted || wearers.Any(w => !PortalBuilder.EchoPuppet(w.transform, root) && !pairs.ContainsKey(w));
@@ -740,7 +748,8 @@ public static class PortalInstaller
             foreach (var c in spare)
             {
                 var candidates = rows.Where(r => CopyName(r.path, c.name)).ToList();
-                if (candidates.Any(r => PuppetRow.IsMatch(r.path))) continue; // handled separately by RetirePuppets
+                // Clones that were there at install have rows of the same name, but no copies.
+                if (candidates.RemoveAll(r => PuppetRow.IsMatch(r.path)) > 0 && candidates.Count == 0) continue; // handled separately by RetirePuppets
                 if (unmatched || candidates.Count != 1 || copies.Count(x => x.name == c.name) != 1 ||
                     qualified.Contains(c.name) || skins.Any(s => s.sharedMesh == c.sharedMesh || s.name == c.name ||
                         c.name.StartsWith(s.name + " (", StringComparison.Ordinal) ||
@@ -758,7 +767,7 @@ public static class PortalInstaller
     }
 
     const string Anchor = @"(?:OCEchoRig{0})?(Echo(?:0[1-9]|10|Live))_Anchor{0}\1_PuppetAnchor";
-    static readonly Regex PuppetRow = new Regex(@"\A" + string.Format(Anchor, "/") + @"/Puppet(?:/|\z)");
+    internal static readonly Regex PuppetRow = new Regex(@"\A" + string.Format(Anchor, "/") + @"/Puppet(?:/|\z)");
     static readonly Regex PuppetName = new Regex(@" \(" + string.Format(Anchor, " - ") + @" - Puppet(?: - .*)?\)\z");
     static readonly Regex PuppetRoot = new Regex(@"\APuppet \(" + string.Format(Anchor, " - ") + @"\)\z");
 

@@ -127,14 +127,53 @@ public static class PortalMenu
         F("name", name); F("slider", slider); F("saved", saved); F("defaultOn", defaultOn); F("useGlobalParam", false); F("globalParam", "");
         F("enableIcon", false); F("defaultSliderValue", defaultSlider); F("includeInRest", false); F("exclusiveOffState", false); F("enableExclusiveTag", false);
         void Opt(string f, object v) => content.GetType().GetField(f)?.SetValue(content, v);   // fields a cloned user toggle may carry
-        Opt("securityEnabled", false); Opt("enableDriveGlobalParam", false); Opt("hasExitTime", false);
+        Opt("securityEnabled", false); Opt("enableDriveGlobalParam", false); Opt("hasExitTime", false); Opt("sliderInactiveAtZero", false);
+        // Every value here is in the current format. An old version number would make VRCFury convert them again.
+        if (content.GetType().GetMethod("GetLatestVersion")?.Invoke(content, null) is int latest)
+            content.GetType().GetProperty("Version")?.SetValue(content, latest);
         F("separateLocal", false); F("hasTransition", false); F("holdButton", false); F("invertRestLogic", false); F("resetPhysbones", new System.Collections.Generic.List<GameObject>());
         var actions = (System.Collections.IList)State(c).GetType().GetField("actions").GetValue(State(c));
         var action = actions.Cast<object>().First(a => a.GetType().Name == "AnimationClipAction");
         actions.Clear(); actions.Add(action);
         action.GetType().GetField("localOnly")?.SetValue(action, localOnly);
         action.GetType().GetField("remoteOnly")?.SetValue(action, false);
+        AnyPlatform(action);
         SetClip(c, action.GetType().GetField("clip").GetValue(action), clip);
+    }
+
+    // both off = plays on every platform
+    static bool AnyPlatform(object action)
+    {
+        bool changed = false;
+        foreach (var name in new[] { "desktopActive", "androidActive" })
+        {
+            var f = action.GetType().GetField(name);
+            if (!(f?.GetValue(action) is true)) continue;
+            f.SetValue(action, false);
+            changed = true;
+        }
+        return changed;
+    }
+
+    // Up to v0.2.12 Echo's toggles could inherit "Quest only" or "PC only" from the avatar's first clip toggle.
+    // Only for the build copy.
+    internal static int ClearPlatforms(Transform rig)
+    {
+        int cleared = 0;
+        foreach (var m in rig.GetComponentsInChildren<MonoBehaviour>(true))
+        {
+            if (!m || m.GetType().FullName != "VF.Model.VRCFury" ||
+                !(State(m)?.GetType().GetField("actions")?.GetValue(State(m)) is System.Collections.IList actions)) continue;
+            foreach (var a in actions)
+            {
+                if (a?.GetType().Name != "AnimationClipAction") continue;
+                var g = a.GetType().GetField("clip")?.GetValue(a);
+                var clip = g == null ? null : ResolveAsset(g.GetType().GetField("objRef")?.GetValue(g) as AnimationClip,
+                    g.GetType().GetField("id")?.GetValue(g) as string);
+                if (clip && AssetDatabase.GetAssetPath(clip).StartsWith(PortalPaths.Generated + "/", StringComparison.Ordinal) && AnyPlatform(a)) cleared++;
+            }
+        }
+        return cleared;
     }
 
     internal static void SetClip(MonoBehaviour host, object wrapper, AnimationClip clip)

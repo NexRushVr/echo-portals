@@ -104,7 +104,7 @@ public static class PortalRootBones
         if (!rig) return;
         if (rig != buildRig) ReadMarker(rig);
         if (PortalCheck.AaoWarning(avatar) is string warning) notes.Add(warning);
-        bool EditorOnly(Transform t) { for (var x = t; x && x != root; x = x.parent) if (x.CompareTag("EditorOnly")) return true; return false; }
+        bool EditorOnly(Transform t) { for (var x = t; x && x != root; x = x.parent) if (x.CompareTag("EditorOnly") || PortalBuilder.DeletedDuringUpload(x)) return true; return false; }
         foreach (var r in avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
             if (!IsFrame(r.rootBone, rig))
@@ -224,8 +224,31 @@ public static class PortalRootBones
     {
         var tagged = lost.Where(b => b.editorOnly).ToList();
         if (tagged.Count > 0)
-            Warn($"WARNING: The build removed these EditorOnly parts. {string.Join(", ", tagged.Select(b => b.path))}. Remove the tag to keep them.");
-        var other = lost.Where(b => !b.editorOnly).ToList();
+        {
+            // You may wear a duplicate of a part you marked as a backup. If the duplicate has fewer copies, the backup's copies stay.
+            // The clone's and full portaling's own meshes use FrameA too.
+            var rig = owner ? owner.transform.Find(PortalBuilder.RigName) : null;
+            bool Worn(Body b, int count) => bodies.Any(o => o.r && !o.editorOnly && o.frame && o.frame.name == "FrameA" && o.mesh == b.mesh &&
+                !(rig && o.r.transform.IsChildOf(rig)) && !PortalInstaller.PuppetRow.IsMatch(o.path) && (!recordedCopies.TryGetValue(o.r, out var its) || its.Count < count));
+            var copies = new HashSet<SkinnedMeshRenderer>();
+            var hidden = new HashSet<Body>();
+            if (recordedCopies != null)
+                foreach (var b in tagged)
+                {
+                    if (!recordedCopies.TryGetValue(b.r, out var cs) || cs.Count == 0 || Worn(b, cs.Count)) continue;
+                    hidden.Add(b);
+                    copies.UnionWith(cs.Where(c => c));
+                    recordedCopies.Remove(b.r);
+                }
+            if (rig) PortalInstaller.RetireCopies(rig, copies);
+            bodies.RemoveAll(b => copies.Contains(b.r));   // Enforce must not put the hidden copies' frames back
+            const string reason = "WARNING: The build removed these parts because they are marked EditorOnly or Delete During Upload. ";
+            if (hidden.Count > 0) Warn(reason + string.Join(", ", hidden.Select(b => b.path)) + ". Their portal copies are hidden too. Remove the mark to keep them.");
+            var backups = tagged.Where(b => !hidden.Contains(b)).ToList();
+            if (backups.Count > 0) Warn(reason + string.Join(", ", backups.Select(b => b.path)) + ". Remove the mark to keep them.");
+        }
+        // Echo Easy rebuilds some of its clones' meshes during the build. They aren't yours.
+        var other = lost.Where(b => !b.editorOnly && !PortalInstaller.PuppetRow.IsMatch(b.path)).ToList();
         if (other.Count > 0)
             Warn($"WARNING: Another tool removed or merged these parts {when}. {string.Join(", ", other.Select(b => b.path))}. Turn off mesh merging for them.");
     }
