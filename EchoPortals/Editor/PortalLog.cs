@@ -13,7 +13,7 @@ using VRC.SDKBase.Editor.BuildPipeline;
 // Logs/EchoPortals/last-build.txt with the question: it holds no account data, only your project's names and versions.
 public static class PortalLog
 {
-    public const string ToolVersion = "0.2.13";
+    public const string ToolVersion = "0.2.14";
     static string file, avatarName;
     static int errors;
     static bool pointed;

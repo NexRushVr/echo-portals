@@ -4,6 +4,12 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.14
+
+Clothes now go through the portal when an SPS toy hangs on the same outfit's own hips, or on another main bone such as the chest.
+Before, those clothes counted as part of the toy and stayed behind. This covers outfits attached with Modular Avatar or VRCFury's
+Armature Link. Avatars with the problem need Remove, then Install once. Tested in Unity, not in VRChat yet.
+
 ## New in v0.2.13
 
 Fixes for combinations we went looking for ourselves. Tested in Unity, not in VRChat yet.
@@ -431,7 +437,10 @@ To send parts through:
   *Modular Avatar > Manual Bake Avatar*, then install Echo Portals on the baked copy.
 - **Changed an outfit's Merge Armature settings after installing Echo?** Remove Echo Portals and install it again, or the outfit can
   sit in the wrong place on the copy. Echo doesn't notice this.
-- **An outfit with an SPS plug on its own skeleton** doesn't go through the portal yet; only the toy does.
+- **Clothing attached to an SPS toy's own bone**, or to an extra outfit bone the toy hangs on, counts as part of the toy and isn't
+  cut. Clothing that only shares a main bone with the toy (hips, chest) goes through if the outfit is attached with Modular Avatar
+  or VRCFury's Armature Link and you installed with v0.2.14 or newer. With Armature Link, the outfit's bones also need the same
+  names as yours (`Hips`, not `Hips_Jacket`). Toys saved by a very old VRCFury version still keep these clothes with them.
 - **Several SPS plugs on one avatar** go through the portal together, when the first one does.
 - **Echo Easy on the same avatar:** use [Echo Easy 0.2.5](https://github.com/NexRushVr/echo-easy/releases/tag/v0.2.5)
   or newer; then the order doesn't matter. (Up to v0.2.11, the upload could stop with SPS on VRCFury 1.1542 or older if the

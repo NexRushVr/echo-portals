@@ -455,10 +455,12 @@ public static class PortalBuilder
         PortalPoiyomi.Locked(m) && PortalShaders.Poiyomi.Recognizes(m) ||
         PortalShaders.Poiyomi.CanCut(m, new CutContext(CutStage.Body, m)));
 
+    internal static Component[] Plugs(Transform root) => SpsPlug == null ? Array.Empty<Component>() : root.GetComponentsInChildren(SpsPlug, true);
+
     // Only Install and Planner subtract independent siblings. Build repair keeps the public rule.
     internal static Func<Renderer, bool> Toys(Transform root, bool installing = false)
     {
-        var plugs = SpsPlug == null ? Array.Empty<Component>() : root.GetComponentsInChildren(SpsPlug, true);
+        var plugs = Plugs(root);
         if (plugs.Length == 0) return _ => false;
         var usesPlugBones = installing ? PortalSps.PlugBoneTest(root, plugs) : null;
         var configured = new HashSet<Renderer>();

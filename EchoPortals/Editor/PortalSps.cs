@@ -68,22 +68,108 @@ public static class PortalSps
     {
         // Automatic selection can climb from a plug to the toy's weighted base.
         // Clothing can share humanoid parents, but must also follow a bone outside the chain.
-        var parents = new HashSet<Transform>();
-        foreach (var p in plugs)
-            for (var t = p.transform.parent; t; t = t.parent) parents.Add(t);
-        var humanoid = new HashSet<Transform>();
-        var anim = root.GetComponent<Animator>();
-        if (anim && anim.isHuman)
-            foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
-                if (b != HumanBodyBones.LastBone && anim.GetBoneTransform(b) is Transform t) humanoid.Add(t);
+        var parents = PlugParents(plugs);
+        var humanoid = Humanoid(root);
+        var shared = SharedOutfitBones(root, plugs);
+        var bent = shared.Count > 0 ? PlugMeshes(plugs) : null;
 
         return s =>
         {
             var bones = Weighted(s);
             var auto = s.transform.Cast<Transform>().Where(t => Baked(t, "SpsAutoRig")).ToArray();
-            return bones.All(parents.Contains) || bones.Any(b => parents.Contains(b) && !humanoid.Contains(b)
+            bool Shared(Transform b) => bent != null && !bent.Contains(s) && shared.Contains(b);
+            return bones.All(parents.Contains) && !bones.Any(Shared) || bones.Any(b => parents.Contains(b) && !humanoid.Contains(b) && !Shared(b)
                 || auto.Any(b.IsChildOf) || plugs.Any(p => b.IsChildOf(p.transform)));
         };
+    }
+
+    static HashSet<Transform> PlugParents(Component[] plugs)
+    {
+        var parents = new HashSet<Transform>();
+        foreach (var p in plugs)
+            for (var t = p.transform.parent; t; t = t.parent) parents.Add(t);
+        return parents;
+    }
+
+    static HashSet<Transform> Humanoid(Transform root)
+    {
+        var humanoid = new HashSet<Transform>();
+        var anim = root.GetComponent<Animator>();
+        if (anim && anim.isHuman)
+            foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                if (b != HumanBodyBones.LastBone && anim.GetBoneTransform(b) is Transform t) humanoid.Add(t);
+        return humanoid;
+    }
+
+    // An outfit's own Hips becomes the avatar's Hips in the build, so its clothing can share that bone with a toy too.
+    // The bones have to be part of an outfit skeleton: a toy's armature can start with a bone called Hips as well.
+    internal static HashSet<Transform> SharedOutfitBones(Transform root, Component[] plugs)
+    {
+        var parents = PlugParents(plugs);
+        var humanoid = Humanoid(root);
+        var anim = root.GetComponent<Animator>();
+        var hips = anim && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+        var found = new HashSet<Transform>();
+        if (!hips) return found;
+        var links = ArmatureLinks(root);
+        // the avatar bone the copy uses for it (see PortalBuilder.CopyBone). A name alone isn't enough: a doll has Hips too.
+        bool Merged(Transform t) => t != root && t.IsChildOf(root) && !t.IsChildOf(hips) && !hips.IsChildOf(t)
+            && (PortalMergeArmature.Resolve(t, root, out var twin) ? twin && humanoid.Contains(twin)
+                : links.Any(l => t == l.bone || l.below && t.IsChildOf(l.bone)) && humanoid.Any(h => h.name == t.name));
+        foreach (var t in parents.Where(Merged))
+        {
+            var top = t;
+            for (var x = t.parent; x && x != root; x = x.parent) if (Merged(x)) top = x;
+            if (top.GetComponentsInChildren<Transform>(true).Any(x => !parents.Contains(x) && Merged(x))) found.Add(t);
+        }
+        return found;
+    }
+
+    // VRCFury's Armature Links: the outfit bone, and whether the bones below it are linked too
+    static List<(Transform bone, bool below)> ArmatureLinks(Transform root)
+    {
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var links = new List<(Transform, bool)>();
+        void Read(object f)
+        {
+            if (f == null || f.GetType().FullName != "VF.Model.Feature.ArmatureLink" || !(f.GetType().GetField("propBone", F)?.GetValue(f) is GameObject bone) || !bone) return;
+            // data from before version 7 has no "recursive" yet
+            links.Add((bone.transform, f.GetType().GetField("recursive", F)?.GetValue(f) is true || Version(f) is >= 0 and < 7));
+        }
+        foreach (var c in root.GetComponentsInChildren<MonoBehaviour>(true))
+        {
+            if (!c || c.GetType().FullName != "VF.Model.VRCFury") continue;
+            Read(c.GetType().GetField("content", F)?.GetValue(c));
+            var config = c.GetType().GetField("config", F)?.GetValue(c);
+            if (config?.GetType().GetField("features", F)?.GetValue(config) is System.Collections.IEnumerable list)
+                foreach (var f in list) Read(f);
+        }
+        return links;
+    }
+
+    // the version of VRCFury's saved data (-1 = made just now, so it's the current one)
+    static int Version(object o) => o.GetType().GetProperty("Version")?.GetValue(o) is int v ? v : 0;
+
+    // The meshes VRCFury bends for these plugs. null = it doesn't say, a plug has none, or its saved data is too old to tell.
+    internal static HashSet<Renderer> PlugMeshes(Component[] plugs)
+    {
+        try
+        {
+            if (plugs.Length == 0 || plugs.Any(p => Version(p) is >= 0 and < 6)) return null;
+            var find = AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(a => new[] { a.GetType("VF.Builder.Haptics.PlugRendererFinder", false), a.GetType("VF.Inspector.VRCFuryHapticPlugEditor", false) })
+                .Where(t => t != null).Select(t => t.GetMethod("GetRenderers", new[] { plugs[0].GetType() })).FirstOrDefault(m => m != null && m.IsStatic);
+            if (find == null) return null;
+            var meshes = new HashSet<Renderer>();
+            foreach (var p in plugs)
+            {
+                var own = (find.Invoke(null, new object[] { p }) as IEnumerable<Renderer>)?.Where(r => r).ToArray();
+                if (own == null || own.Length == 0) return null;
+                meshes.UnionWith(own);
+            }
+            return meshes;
+        }
+        catch (Exception) { return null; }
     }
 
     // the bones that move at least one vertex (all of them for a mesh play mode can't read)
@@ -191,10 +277,11 @@ public static class PortalSps
             plug.Bakes.AddRange(allBakes.Where(b => IsSocket(b) && RidesOnPlug(b)));
             // A plug bone in a cut body mustn't put the whole body under the plug's renderer gate. SPS 3's receivers name the
             // renderers they bend, whatever material a toggle puts there.
+            var bodies = PortalBuilder.CopiesByWearer(PortalExits.Copies(rig), PortalBuilder.Wearers(root, rig), root);
             if (sps3)
             {
                 var exit1 = rig.Find("PortalB/Copy");
-                foreach (var kv in PortalBuilder.CopiesByWearer(PortalExits.Copies(rig), PortalBuilder.Wearers(root, rig), root))
+                foreach (var kv in bodies)
                 {
                     if (!bent.Contains(kv.Key)) continue;
                     // the bake counts vertices: another mesh of that name would bend in the wrong place
@@ -217,9 +304,15 @@ public static class PortalSps
                 var bones = Weighted(s);
                 return bones.Count > 0 && bones.All(b => plugObjects.Any(b.IsChildOf));
             }
+            // Clothing that only shares an outfit bone above the plug (the outfit's Hips) goes through as a portal body. Only
+            // when VRCFury named every plug's meshes before it ran. A mesh on the toy's own bones stays with the toy.
+            var (bends, shared, known) = PortalRootBones.Plugs(root);
+            bool Clothing(SkinnedMeshRenderer s) => bends != null && plugBakes.Length <= known && !bends.Contains(s)
+                && bodies.TryGetValue(s, out var own) && own.Count > 0
+                && Weighted(s).All(b => !plugBakes.Any(pb => b.IsChildOf(pb.parent)) && (!plugArmature.Contains(b) || shared.Contains(b)));
             // the plug mesh: skins bound to the plug's own armature (not body skins)
             plug.Skins.AddRange(root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(s => !OnRig(s.transform) && s.sharedMesh
-                && (s.bones.Any(b => b && plugArmature.Contains(b)) || OnPlug(s)) && !bendCopies.ContainsKey(s)));
+                && (s.bones.Any(b => b && plugArmature.Contains(b)) || OnPlug(s)) && !bendCopies.ContainsKey(s) && !Clothing(s)));
             pieces.Add(plug);
         }
         foreach (var b in allBakes.Where(b => IsSocket(b) && !RidesOnPlug(b)))

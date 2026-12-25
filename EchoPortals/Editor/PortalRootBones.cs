@@ -49,6 +49,11 @@ public static class PortalRootBones
     static readonly HashSet<SkinnedMeshRenderer> recordedWhole = new();
     internal static bool RecordedWhole(Transform root, SkinnedMeshRenderer s) => Current(root) && recordedWhole.Contains(s);
 
+    // the meshes VRCFury bends for your plugs, the outfit bones they share with clothing, and how many plugs that covers
+    // (read before Modular Avatar merges outfits and VRCFury replaces the plugs)
+    static (HashSet<Renderer> meshes, HashSet<Transform> shared, int count) plugs;
+    internal static (HashSet<Renderer> meshes, HashSet<Transform> shared, int count) Plugs(Transform root) => Current(root) ? plugs : default;
+
     // copies whose Echo face link (VRCFury BlendShape Link) finds their own wearer, decided once right before VRCFury runs
     static HashSet<SkinnedMeshRenderer> linkedCopies;
     // the mesh each portal body and copy had before any tool ran
@@ -100,7 +105,7 @@ public static class PortalRootBones
         owner = avatar; bodies.Clear(); notes.Clear(); recordedCopies = null; linkedCopies = null; recordedMesh.Clear(); building = false;
         var root = avatar.transform;
         var rig = root.Find(PortalBuilder.RigName);
-        recordedWhole.Clear();
+        recordedWhole.Clear(); plugs = default;
         if (!rig) return;
         if (rig != buildRig) ReadMarker(rig);
         if (PortalCheck.AaoWarning(avatar) is string warning) notes.Add(warning);
@@ -140,6 +145,9 @@ public static class PortalRootBones
         var added = PortalInstaller.NewParts(avatar, rig, planning: false);
         if (added.Count > 0)
             Warn("These parts need portal copies. " + string.Join(", ", added.Select(s => P(s.transform, root))) + ". " + PortalInstaller.OutfitHelp);
+        var found = PortalBuilder.Plugs(root).Where(p => !p.transform.IsChildOf(rig) && !EditorOnly(p.transform) && !PortalBuilder.EchoPuppet(p.transform, root)).ToArray();
+        var shared = PortalSps.SharedOutfitBones(root, found);
+        if (shared.Count > 0) plugs = (PortalSps.PlugMeshes(found), shared, found.Length);
     }
 
     internal static void RegisterLate(GameObject avatar, SkinnedMeshRenderer wearer, List<SkinnedMeshRenderer> copies)

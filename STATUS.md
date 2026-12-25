@@ -6,9 +6,9 @@ This page says where Echo Portals stands: what has been tested, what hasn't, and
 
 ## Current version
 
-**Stable: [v0.2.13](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.13).** Fixes problems we found by testing combinations: outfits left out of the upload, Quest-only toggles, resized and self-animated outfit bones, full portaling added later. [v0.2.12](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.12) fixed uploads that stopped on avatars with SPS and Echo Easy clones, when the clones were added after Echo Portals or Echo Portals was installed with v0.2.9 or older. [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11) fixed twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
+**Stable: [v0.2.14](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.14).** Fixes clothes that stayed behind when an SPS toy hangs on the same outfit. [v0.2.13](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.13) fixed problems we found by testing combinations: outfits left out of the upload, Quest-only toggles, resized and self-animated outfit bones, full portaling added later. [v0.2.12](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.12) fixed uploads that stopped on avatars with SPS and Echo Easy clones, when the clones were added after Echo Portals or Echo Portals was installed with v0.2.9 or older. [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11) fixed twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
 
-If something is worse for you than in v0.2.12, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
+If something is worse for you than in v0.2.13, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
 
 Get it from GitHub or VCC/ALCOM. BOOTH and Jinxxy are updated after GitHub, so check the version shown there. Not sure if you need it? The [README table](README.md#which-version-should-i-use) shows which setups were broken in v0.2.4.
 
@@ -80,6 +80,14 @@ Our test avatars without these setups came out the same as before: 27 outfit set
 
 One thing the tests still show: on a Poiyomi outfit with a Mesh Cutter whose original root bone Modular Avatar removes, Poiyomi effects that use the mesh's own space (such as some dissolves and gradients) can sit differently on that outfit. The build log names it. This isn't new.
 
+## What v0.2.14 changes, and where it was tested
+
+| Change | Which avatars | Tested in Unity | Tested in VRChat |
+|---|---|---|---|
+| Clothes go through when an SPS toy hangs on the same outfit's hips or another main bone | outfits attached with Modular Avatar or VRCFury's Armature Link, after Remove and Install | yes, VRCFury 1.1437.0 and 1.1563.0 | not yet |
+
+Still open: clothing attached to the toy's own bone, or to an extra outfit bone the toy hangs on, counts as part of the toy. The same goes for Armature Link outfits whose bones are named differently from yours (`Hips_Jacket`).
+
 ## What v0.2.13 changes, and where it was tested
 
 | Change | Which avatars | Tested in Unity | Tested in VRChat |
@@ -92,8 +100,6 @@ One thing the tests still show: on a Poiyomi outfit with a Mesh Cutter whose ori
 | Full portaling added while an outfit is hidden | installed with v0.2.11 or newer, when you add full portaling | yes | not yet |
 | Portals no longer start at half size with an old VRCFury toggle | new installs | yes | not yet |
 | Clearer limit message, two false warnings less with clones | all | yes | not needed, Unity only |
-
-Still open: an outfit with an SPS plug on its own skeleton doesn't go through the portal; only the toy does.
 
 ## What v0.2.12 changes, and where it was tested
 
