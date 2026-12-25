@@ -254,6 +254,12 @@ public sealed class PortalGuardBuild : IVRCSDKPreprocessAvatarCallback
             if (cleared > 0) Debug.Log($"[Echo Portals] {cleared} portal toggles were limited to one platform. This build uses them on every platform.");
         }
         catch (Exception e) { Debug.LogWarning("[Echo Portals] pre-check: couldn't read the toggles' platforms: " + e.Message); }
+        try
+        {
+            if (PortalCheck.KeepFromAao(avatar)) Debug.Log("[Echo Portals] AAO Trace And Optimize: \"Remove unused Objects\" is off for this build, because it would " +
+                "remove the blue portal's frame. The rest of AAO still runs, and your avatar's own setting isn't changed.");
+        }
+        catch (Exception e) { Debug.LogWarning("[Echo Portals] pre-check: couldn't change AAO's setting for this build: " + e.Message); }
         string done = repaired.Count == 0 ? "" : "These parts of Echo Portals menu toggles were left in their \"on\" state in the scene:\n  - " +
             string.Join("\n  - ", repaired);
         string problem;

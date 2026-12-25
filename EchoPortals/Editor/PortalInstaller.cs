@@ -113,11 +113,13 @@ public static class PortalInstaller
     internal static void Message(string text)
     {
         if (Application.isBatchMode) Debug.Log("[Echo Portals] " + text);
-        else EditorUtility.DisplayDialog("Echo Portals", text, "OK");
+        else EditorUtility.DisplayDialog("Echo Portals", Short(text), "OK");
     }
 
+    internal static bool Ask(string text, string yes) => EditorUtility.DisplayDialog("Echo Portals", Short(text), yes, "Cancel");
+
     // Unity makes the window as tall as the text: with a long list the buttons would sit below the screen.
-    internal static bool Ask(string text, string yes)
+    static string Short(string text)
     {
         const int most = 24, longest = 300;
         var lines = text.Split('\n');
@@ -128,7 +130,7 @@ public static class PortalInstaller
             Debug.Log("[Echo Portals] " + text);
             shown.Add("The Console shows the full list.");
         }
-        return EditorUtility.DisplayDialog("Echo Portals", string.Join("\n", shown), yes, "Cancel");
+        return string.Join("\n", shown);
     }
 
     [MenuItem("Tools/Echo Portals/Install on selected avatar")]
@@ -138,7 +140,7 @@ public static class PortalInstaller
         if (!root) { Message("Select your avatar (the object with the VRC Avatar Descriptor) first."); return; }
         try
         {
-            var report = Install(root);
+            var report = InstallOrSay(root);
             Debug.Log(report);
             var warnings = string.Join("\n\n", report.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("WARNING")));
             Message("Installed. Menu: Portal." + (warnings.Length > 0 ? "\n\n" + warnings : ""));
@@ -232,9 +234,24 @@ public static class PortalInstaller
     static readonly HumanBodyBones[] Needed =
     {
         HumanBodyBones.Hips, HumanBodyBones.Chest, HumanBodyBones.Head, HumanBodyBones.LeftHand, HumanBodyBones.RightHand,
-        HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftLittleProximal,
-        HumanBodyBones.RightIndexProximal, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightLittleProximal,
+        HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftMiddleProximal,
+        HumanBodyBones.RightIndexProximal, HumanBodyBones.RightMiddleProximal,
     };
+    // the palm's direction: the little finger, or the ring finger on hands without one
+    static readonly (HumanBodyBones little, HumanBodyBones ring)[] Outer =
+    {
+        (HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftRingProximal), (HumanBodyBones.RightLittleProximal, HumanBodyBones.RightRingProximal),
+    };
+
+    internal static string InstallOrSay(GameObject root)
+    {
+        if (root.transform.Find(PortalBuilder.RigName)) return Install(root);   // refuses: it's already there
+        try { return Install(root); }
+        catch (Exception e) when (root.transform.Find(PortalBuilder.RigName))
+        {
+            throw new InvalidOperationException("Install stopped halfway. Remove Echo Portals from the avatar before you try again.\n\n" + e.Message, e);
+        }
+    }
 
     public static string Install(GameObject root)
     {
@@ -242,7 +259,7 @@ public static class PortalInstaller
         if (!anim || !anim.isHuman) throw new Exception("the avatar needs a humanoid Animator");
         if (Type.GetType("VF.Model.VRCFury, VRCFury") == null) throw new Exception("VRCFury isn't installed in this project");
         if (root.transform.Find(PortalBuilder.RigName)) throw new Exception("Echo Portals is already installed on this avatar");
-        var missing = Needed.Where(b => !anim.GetBoneTransform(b)).ToArray();
+        var missing = Needed.Concat(Outer.Where(o => !anim.GetBoneTransform(o.ring)).Select(o => o.little)).Where(b => !anim.GetBoneTransform(b)).ToArray();
         if (missing.Length > 0) throw new Exception("the avatar's humanoid rig needs these bones mapped (Rig tab of the model's import settings): " + string.Join(", ", missing));
         // a Poiyomi body that 0.2.5 and older cut but Thry can't lock: refuse before anything changes (never leave it uncut in silence)
         // (only skins the builder can make portal bodies: not EditorOnly, not without a mesh, not SPS toys)
@@ -329,12 +346,14 @@ public static class PortalInstaller
         return mats;
     }
 
-    static Material[] Materials(Material[] mats, SkinRecord r, List<string> missing)
+    // keepYours: a material you set after installing stays (not Echo's, and not a copy of Echo's)
+    static Material[] Materials(Material[] mats, SkinRecord r, List<string> missing, bool keepYours)
     {
         if (r?.mats == null) return mats;
         if (mats.Length < r.mats.Length) Array.Resize(ref mats, r.mats.Length);
         for (int i = 0; i < r.mats.Length; i++)
         {
+            if (keepYours && mats[i] && !GeneratedMaterial(mats[i]) && PortalShaders.Cut(mats[i]) == null) continue;
             var saved = Load<Material>(r.mats[i]);
             if (saved) mats[i] = saved;
             else if (!string.IsNullOrEmpty(r.mats[i]))
@@ -1030,7 +1049,7 @@ public static class PortalInstaller
                     }
                 }
                 var before = planned.TryGetValue(s, out var prior) ? prior : mats;
-                parts.Add((s, r, planned[s] = Materials(before, r, missing)));
+                parts.Add((s, r, planned[s] = Materials(before, r, missing, info.strict)));
                 if (!string.IsNullOrEmpty(r.rootBone) && !root.transform.Find(r.rootBone)) missing.Add($"{r.path} root bone ({r.rootBone})");
                 if (!string.IsNullOrEmpty(r.probe) && !root.transform.Find(r.probe)) missing.Add($"{r.path} probe anchor ({r.probe})");
             }

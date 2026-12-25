@@ -54,6 +54,10 @@ public static class PortalRootBones
     static (HashSet<Renderer> meshes, HashSet<Transform> shared, int count) plugs;
     internal static (HashSet<Renderer> meshes, HashSet<Transform> shared, int count) Plugs(Transform root) => Current(root) ? plugs : default;
 
+    // The objects of the SPS toys' meshes, read with the Planner's rule before VRCFury takes the plugs off. null = not read.
+    static HashSet<Transform> toys;
+    internal static HashSet<Transform> ToysBefore(Transform root) => Current(root) ? toys : null;
+
     // copies whose Echo face link (VRCFury BlendShape Link) finds their own wearer, decided once right before VRCFury runs
     static HashSet<SkinnedMeshRenderer> linkedCopies;
     // the mesh each portal body and copy had before any tool ran
@@ -105,7 +109,7 @@ public static class PortalRootBones
         owner = avatar; bodies.Clear(); notes.Clear(); recordedCopies = null; linkedCopies = null; recordedMesh.Clear(); building = false;
         var root = avatar.transform;
         var rig = root.Find(PortalBuilder.RigName);
-        recordedWhole.Clear(); plugs = default;
+        recordedWhole.Clear(); plugs = default; toys = null;
         if (!rig) return;
         if (rig != buildRig) ReadMarker(rig);
         if (PortalCheck.AaoWarning(avatar) is string warning) notes.Add(warning);
@@ -148,6 +152,15 @@ public static class PortalRootBones
         var found = PortalBuilder.Plugs(root).Where(p => !p.transform.IsChildOf(rig) && !EditorOnly(p.transform) && !PortalBuilder.EchoPuppet(p.transform, root)).ToArray();
         var shared = PortalSps.SharedOutfitBones(root, found);
         if (shared.Count > 0) plugs = (PortalSps.PlugMeshes(found), shared, found.Length);
+        foreach (var spot in rig.Cast<Transform>().Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.name, @"^Spot(A|B\d*|C[AB]\d+)$") && !t.GetComponent<VRC.SDK3.Dynamics.Constraint.Components.VRCParentConstraint>()))
+            Warn($"WARNING: {spot.name} lost the constraint that puts its portal in your hand (Undo after Install can do that), so you can't place that portal. Remove Echo Portals from the avatar and install it again.");
+        try
+        {
+            var toy = PortalBuilder.Toys(root, true);
+            toys = new HashSet<Transform>(root.GetComponentsInChildren<Renderer>(true).Where(r => !r.transform.IsChildOf(rig)
+                && !(r is SkinnedMeshRenderer s && !s.sharedMesh) && toy(r)).Select(r => r.transform));
+        }
+        catch (Exception e) { Debug.LogWarning("[Portal] Echo couldn't tell which meshes are SPS toys, so the check may list a toy: " + e.Message); }
     }
 
     internal static void RegisterLate(GameObject avatar, SkinnedMeshRenderer wearer, List<SkinnedMeshRenderer> copies)

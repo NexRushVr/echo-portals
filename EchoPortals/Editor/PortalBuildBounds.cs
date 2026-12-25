@@ -390,7 +390,7 @@ public sealed class PortalBuildBounds : IVRCSDKPreprocessAvatarCallback
             EditorUtility.SetDirty(target);
             if (portalOn) on++; else off++;
         }
-        if (on == 0) throw new Exception($"no built clip moves the blue frame to its portal ({path}): is the Portal On toggle still on the avatar?");
+        if (on == 0) throw new Exception($"no built clip moves the blue frame to its portal ({path}): is the Portal On toggle still on the avatar? If its menu is gone (Undo after Install can do that), Remove Echo Portals from the avatar and Install it again.");
         if (wdOff && off == 0) throw new Exception("Portal On plays with write defaults off, but no built clip puts the blue frame back when it's off, so the " +
             "portal-off follow could never switch on again and others would stop seeing you after the first use. Please report this with your build log (VRCFury version).");
         string gateWarning = null;

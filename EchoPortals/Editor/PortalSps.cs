@@ -115,26 +115,64 @@ public static class PortalSps
         // the avatar bone the copy uses for it (see PortalBuilder.CopyBone). A name alone isn't enough: a doll has Hips too.
         bool Merged(Transform t) => t != root && t.IsChildOf(root) && !t.IsChildOf(hips) && !hips.IsChildOf(t)
             && (PortalMergeArmature.Resolve(t, root, out var twin) ? twin && humanoid.Contains(twin)
-                : links.Any(l => t == l.bone || l.below && t.IsChildOf(l.bone)) && humanoid.Any(h => h.name == t.name));
+                : links.Any(l => (t == l.bone || l.below && t.IsChildOf(l.bone)) && Named(t, l.extra)));
+        // VRCFury takes the outfit's extra text (Hips_Jacket) off the name first
+        bool Named(Transform t, string extra) => humanoid.Any(h => h.name == t.name)
+            || !string.IsNullOrWhiteSpace(extra) && t.name.Replace(extra, "") is var plain && humanoid.Any(h => h.name == plain);
         foreach (var t in parents.Where(Merged))
         {
+            // A linked bone starts a skeleton of its own: a toy's Hips_Toy inside a jacket isn't the jacket's. A link for one bone
+            // only does so inside another outfit; some outfits link every bone by itself.
+            bool Own(Transform x) => PortalMergeArmature.Is(x) || links.Any(l => l.bone == x && (l.below || PortalMergeArmature.Resolve(x, root, out _)
+                || links.Any(o => o.below && o.bone != x && x.IsChildOf(o.bone))));
             var top = t;
-            for (var x = t.parent; x && x != root; x = x.parent) if (Merged(x)) top = x;
+            for (var x = t; x && x != root && !Own(x); x = x.parent) if (x.parent && Merged(x.parent)) top = x.parent;
             if (top.GetComponentsInChildren<Transform>(true).Any(x => !parents.Contains(x) && Merged(x))) found.Add(t);
         }
         return found;
     }
 
-    // VRCFury's Armature Links: the outfit bone, and whether the bones below it are linked too
-    static List<(Transform bone, bool below)> ArmatureLinks(Transform root)
+    // VRCFury's Armature Links: the outfit bone, whether the bones below it are linked too, and the extra text in their names
+    static List<(Transform bone, bool below, string extra)> ArmatureLinks(Transform root)
     {
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-        var links = new List<(Transform, bool)>();
+        var links = new List<(Transform, bool, string)>();
+        var anim = root.GetComponent<Animator>();
+        object Get(object o, string name) => o?.GetType().GetField(name, F)?.GetValue(o);
+        Transform Bone(object b) => b is HumanBodyBones h && h >= 0 && h < HumanBodyBones.LastBone && anim && anim.isHuman ? anim.GetBoneTransform(h) : null;
+        // the avatar bone it is linked to (ObjectReference in VRCFury; one bone or path in data from before version 6)
+        Transform Target(object f)
+        {
+            if (Version(f) is >= 0 and < 6)
+                return Get(f, "bonePathOnAvatar") is string old && !string.IsNullOrWhiteSpace(old) ? root.Find(old) : Bone(Get(f, "boneOnAvatar"));
+            foreach (var to in Get(f, "linkTo") as System.Collections.IEnumerable ?? Array.Empty<object>())
+            {
+                var t = Get(to, "useBone") is true ? Bone(Get(to, "bone")) : Get(to, "useObj") is true ? Get(to, "obj") is GameObject o && o ? o.transform : null : root;
+                if (t && Get(to, "offset") is string path && !string.IsNullOrWhiteSpace(path)) t = t.Find(path);
+                if (t && t.IsChildOf(root)) return t;
+            }
+            return null;
+        }
+        // the text set in the link, else what the linked bone's name has more than its target's
+        string Extra(object f, Transform bone)
+        {
+            if (Get(f, "removeBoneSuffix") is string set && !string.IsNullOrWhiteSpace(set)) return set;
+            var to = Target(f);
+            return to && to.name.Length > 0 && to.name != bone.name && bone.name.Contains(to.name) ? bone.name.Replace(to.name, "") : null;
+        }
+        // data from before version 7 has no "recursive" yet (VRCFury's own rule: ArmatureLink.Upgrade)
+        bool Below(object f, Transform bone)
+        {
+            if (Get(f, "recursive") is true) return true;
+            if (!(Version(f) is >= 0 and < 7)) return false;
+            var mode = Version(f) < 1 ? null : Get(f, "linkMode")?.ToString();
+            return mode != "ReparentRoot" && (mode != "Auto" || root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Any(s => !s.transform.IsChildOf(bone) && s.bones.Append(s.rootBone).Any(b => b && b.IsChildOf(bone))));
+        }
         void Read(object f)
         {
             if (f == null || f.GetType().FullName != "VF.Model.Feature.ArmatureLink" || !(f.GetType().GetField("propBone", F)?.GetValue(f) is GameObject bone) || !bone) return;
-            // data from before version 7 has no "recursive" yet
-            links.Add((bone.transform, f.GetType().GetField("recursive", F)?.GetValue(f) is true || Version(f) is >= 0 and < 7));
+            links.Add((bone.transform, Below(f, bone.transform), Extra(f, bone.transform)));
         }
         foreach (var c in root.GetComponentsInChildren<MonoBehaviour>(true))
         {

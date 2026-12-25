@@ -1,14 +1,14 @@
 # Echo Portals: status
 
-*Last updated: December 24, 2026*
+*Last updated: December 25, 2026*
 
 This page says where Echo Portals stands: what has been tested, what hasn't, and what comes next. It is updated whenever that changes.
 
 ## Current version
 
-**Stable: [v0.2.14](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.14).** Fixes clothes that stayed behind when an SPS toy hangs on the same outfit. [v0.2.13](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.13) fixed problems we found by testing combinations: outfits left out of the upload, Quest-only toggles, resized and self-animated outfit bones, full portaling added later. [v0.2.12](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.12) fixed uploads that stopped on avatars with SPS and Echo Easy clones, when the clones were added after Echo Portals or Echo Portals was installed with v0.2.9 or older. [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11) fixed twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
+**Stable: [v0.2.15](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.15).** Fixes uploads that stopped with Avatar Optimizer (AAO), and problems around Install and Remove. [v0.2.14](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.14) fixed clothes that stayed behind when an SPS toy hangs on the same outfit. [v0.2.13](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.13) fixed problems we found by testing combinations: outfits left out of the upload, Quest-only toggles, resized and self-animated outfit bones, full portaling added later. [v0.2.12](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.12) fixed uploads that stopped on avatars with SPS and Echo Easy clones, when the clones were added after Echo Portals or Echo Portals was installed with v0.2.9 or older. [v0.2.11](https://github.com/NexRushVr/echo-portals/releases/tag/v0.2.11) fixed twelve problems on avatars that are changed after installing Echo Portals: outfits added, moved or deleted, edited materials, Modular Avatar material swaps, duplicated avatars and avatars with the same name. Tested in Unity, not in VRChat yet. There is no newer beta at the moment.
 
-If something is worse for you than in v0.2.13, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
+If something is worse for you than in v0.2.14, go back to it (the [README](README.md#going-back-to-an-older-version) says how) and please tell us.
 
 Get it from GitHub or VCC/ALCOM. BOOTH and Jinxxy are updated after GitHub, so check the version shown there. Not sure if you need it? The [README table](README.md#which-version-should-i-use) shows which setups were broken in v0.2.4.
 
@@ -80,13 +80,26 @@ Our test avatars without these setups came out the same as before: 27 outfit set
 
 One thing the tests still show: on a Poiyomi outfit with a Mesh Cutter whose original root bone Modular Avatar removes, Poiyomi effects that use the mesh's own space (such as some dissolves and gradients) can sit differently on that outfit. The build log names it. This isn't new.
 
+## What v0.2.15 changes, and where it was tested
+
+| Change | Which avatars | Tested in Unity | Tested in VRChat |
+|---|---|---|---|
+| Avatar Optimizer's *Trace And Optimize* no longer stops the build on its default settings | all, on the next build | yes, AAO 1.9.26 | not yet |
+| Clothes go through with an SPS toy on the same outfit, also when the outfit's bones have extra text in their names | VRCFury Armature Link outfits, after Remove and Install | yes, VRCFury 1.1437.0 and 1.1563.0 | not yet |
+| Ctrl+Z after Install no longer breaks the portal | new installs | yes | not yet |
+| Remove keeps other materials you put on later (not edits to Echo's own copies) | installed with v0.2.11 or newer | yes | doesn't apply |
+| Hands without a little finger | new installs | yes | not yet |
+| The play-mode check no longer lists SPS toys as missing portal copies | all, except a toy whose mesh isn't skinned and sits in a separate folder from its plug | yes | doesn't apply |
+
+Still open, found while testing this version and older than it: with two VRCFury Armature Link outfits that both have an extra bone of the same name (such as `Skirt_1`), the second one's copy is in the wrong place and size there. An Armature Link outfit whose armature is scaled 100 times larger or smaller than yours has the same kind of problem.
+
 ## What v0.2.14 changes, and where it was tested
 
 | Change | Which avatars | Tested in Unity | Tested in VRChat |
 |---|---|---|---|
 | Clothes go through when an SPS toy hangs on the same outfit's hips or another main bone | outfits attached with Modular Avatar or VRCFury's Armature Link, after Remove and Install | yes, VRCFury 1.1437.0 and 1.1563.0 | not yet |
 
-Still open: clothing attached to the toy's own bone, or to an extra outfit bone the toy hangs on, counts as part of the toy. The same goes for Armature Link outfits whose bones are named differently from yours (`Hips_Jacket`).
+Still open: clothing attached to the toy's own bone, or to an extra outfit bone the toy hangs on, counts as part of the toy. Armature Link outfits whose bones have extra text in their names (`Hips_Jacket`) need v0.2.15.
 
 ## What v0.2.13 changes, and where it was tested
 

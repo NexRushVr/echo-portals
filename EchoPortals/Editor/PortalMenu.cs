@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Constraint.Components;
@@ -84,17 +85,19 @@ public static class PortalMenu
     // test hook: true = ignore toggles on the avatar and always use VRCFury's public API
     public static bool ForceApi;
 
-    // an existing VRCFury toggle with an animation clip, cloned so every VRCFury field keeps a valid value; null = none on
-    // the avatar, then new toggles are made with VRCFury's public API (com.vrcfury.api.FuryComponents.CreateToggle)
-    internal static MonoBehaviour Template(GameObject root) => ForceApi ? null :
+    static readonly Type Api = Type.GetType("com.vrcfury.api.FuryComponents, com.vrcfury.api");
+
+    // New toggles are made with VRCFury's public API (com.vrcfury.api.FuryComponents.CreateToggle). Only a VRCFury without it
+    // gets a clone of an existing toggle with an animation clip: pasting puts the toggle in Unity's Undo list, and Ctrl+Z
+    // after Install then took the menu away and left the rest of the portal on the avatar.
+    internal static MonoBehaviour Template(GameObject root) => ForceApi || Api?.GetMethod("CreateToggle") != null ? null :
         root.GetComponentsInChildren<MonoBehaviour>(true).FirstOrDefault(c => c && c.GetType().FullName == "VF.Model.VRCFury"
             && c.GetType().GetField("content")?.GetValue(c)?.GetType().Name == "Toggle"
             && ((State(c)?.GetType().GetField("actions")?.GetValue(State(c)) as System.Collections.IList)?.Cast<object>().Any(a => a.GetType().Name == "AnimationClipAction") ?? false));
 
     static void NewToggle(GameObject host, AnimationClip clip)
     {
-        var api = Type.GetType("com.vrcfury.api.FuryComponents, com.vrcfury.api")
-                  ?? throw new InvalidOperationException("VRCFury's public API (com.vrcfury.api) wasn't found: update VRCFury");
+        var api = Api ?? throw new InvalidOperationException("VRCFury's public API (com.vrcfury.api) wasn't found: update VRCFury");
         try
         {
             var toggle = api.GetMethod("CreateToggle").Invoke(null, new object[] { host });
@@ -139,6 +142,32 @@ public static class PortalMenu
         action.GetType().GetField("remoteOnly")?.SetValue(action, false);
         AnyPlatform(action);
         SetClip(c, action.GetType().GetField("clip").GetValue(action), clip);
+    }
+
+    // Two states and one float: off below 0.5, on above. Written as whole lists, because Unity's AddParameter, AddState and
+    // AddTransition land in the Undo list, and Ctrl+Z after Install then emptied the file.
+    internal static void OnOff(AnimatorController ctrl, string param, (string name, AnimationClip clip) off, (string name, AnimationClip clip) on)
+    {
+        ctrl.parameters = new[] { new AnimatorControllerParameter { name = param, type = AnimatorControllerParameterType.Float } };
+        AnimatorState State((string name, AnimationClip clip) x)
+        {
+            var s = new AnimatorState { name = x.name, motion = x.clip, writeDefaultValues = false, hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(s, ctrl);
+            return s;
+        }
+        var a = State(off); var b = State(on);
+        void Go(AnimatorState from, AnimatorState to, AnimatorConditionMode mode)
+        {
+            var t = new AnimatorStateTransition { destinationState = to, hasExitTime = false, hasFixedDuration = true, duration = 0, hideFlags = HideFlags.HideInHierarchy };
+            t.conditions = new[] { new AnimatorCondition { mode = mode, threshold = 0.5f, parameter = param } };
+            AssetDatabase.AddObjectToAsset(t, ctrl);
+            from.transitions = new[] { t };
+        }
+        Go(a, b, AnimatorConditionMode.Greater); Go(b, a, AnimatorConditionMode.Less);
+        var sm = ctrl.layers[0].stateMachine;
+        sm.states = new[] { new ChildAnimatorState { state = a, position = new Vector3(200, 0) }, new ChildAnimatorState { state = b, position = new Vector3(235, 65) } };
+        sm.defaultState = a;
+        foreach (var o in new UnityEngine.Object[] { a, b, sm, ctrl }) EditorUtility.SetDirty(o);
     }
 
     // both off = plays on every platform

@@ -185,7 +185,7 @@ public class PortalPlanner : EditorWindow
                         Convert.ToInt32(typeof(Params.Parameter).GetField("MaxBitWidth").GetValue(null)));
                 return value;
             }
-            // Echo clones the first toggle with a clip, including any slider width override.
+            // Without VRCFury's public API, Echo clones the first toggle with a clip, including any slider width override.
             var template = Field(PortalMenu.Template(root), "content");
             int reach = Slider(template), size = reach;
             foreach (var c in root.GetComponentsInChildren<MonoBehaviour>(true))
@@ -379,7 +379,7 @@ public class PortalPlanner : EditorWindow
             ShowBits(now, Plan(now, 1, false, false));
             EditorGUILayout.LabelField("Use Remove to uninstall. Undo does not remove the generated files.", EditorStyles.wordWrappedMiniLabel);
             if (GUILayout.Button("Install Echo Portals", GUILayout.Height(28)))
-                Run(() => PortalInstaller.Install(avatar));
+                Run(() => PortalInstaller.InstallOrSay(avatar));
             EditorGUILayout.EndScrollView(); return;
         }
         PortalRefresh.Planner(avatar);

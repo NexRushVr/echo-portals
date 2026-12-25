@@ -29,8 +29,8 @@ public static class PortalDirection
             spot.SetParent(rig, false);
             spot.SetPositionAndRotation(portal.position, portal.rotation);
             var old = portal.GetComponent<VRCParentConstraint>();
-            UnityEditorInternal.ComponentUtility.CopyComponent(old);
-            UnityEditorInternal.ComponentUtility.PasteComponentAsNew(spot.gameObject);
+            // not PasteComponentAsNew: that one lands in Unity's Undo list, and Ctrl+Z after Install took the constraint away
+            EditorUtility.CopySerialized(old, spot.gameObject.AddComponent<VRCParentConstraint>());
             UnityEngine.Object.DestroyImmediate(old);
             return spot;
         }

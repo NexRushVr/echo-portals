@@ -121,14 +121,7 @@ public static class PortalFull
         var modeA = Gate("FullModeA", 0); var modeB = Gate("FullModeB", 1);
         var ctrlPath = $"{clipFolder}/FullPortal.controller";
         var ctrl = AssetDatabase.LoadAssetAtPath<AnimatorController>(ctrlPath) ?? AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
-        ctrl.AddParameter(Param, AnimatorControllerParameterType.Float);
-        var sm = ctrl.layers[0].stateMachine;
-        var sA = sm.AddState("Blue (normal)"); sA.motion = modeA; sA.writeDefaultValues = false;
-        var sB = sm.AddState("Orange (back way)"); sB.motion = modeB; sB.writeDefaultValues = false;
-        sm.defaultState = sA;
-        var t1 = sA.AddTransition(sB); t1.hasExitTime = false; t1.duration = 0; t1.AddCondition(AnimatorConditionMode.Greater, 0.5f, Param);
-        var t2 = sB.AddTransition(sA); t2.hasExitTime = false; t2.duration = 0; t2.AddCondition(AnimatorConditionMode.Less, 0.5f, Param);
-        EditorUtility.SetDirty(ctrl);
+        PortalMenu.OnOff(ctrl, Param, ("Blue (normal)", modeA), ("Orange (back way)", modeB));
         // hosted on the avatar root's child "Portal" but the clip paths are from the avatar root: VRCFury resolves a path
         // that doesn't exist under the host from the avatar root
         var api = Type.GetType("com.vrcfury.api.FuryComponents, com.vrcfury.api") ?? throw new InvalidOperationException("VRCFury's public API wasn't found: update VRCFury");

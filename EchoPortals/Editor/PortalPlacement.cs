@@ -51,6 +51,7 @@ public static class PortalPlacement
         var index = B(right ? HumanBodyBones.RightIndexProximal : HumanBodyBones.LeftIndexProximal);
         var middle = B(right ? HumanBodyBones.RightMiddleProximal : HumanBodyBones.LeftMiddleProximal);
         var little = B(right ? HumanBodyBones.RightLittleProximal : HumanBodyBones.LeftLittleProximal);
+        if (!little) little = B(right ? HumanBodyBones.RightRingProximal : HumanBodyBones.LeftRingProximal);
         var fingers = (middle.position - hand.position).normalized;
         var across = index.position - little.position;
         var palm = Vector3.Cross(across, fingers).normalized * (right ? -1 : 1);

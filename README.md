@@ -4,6 +4,17 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.15
+
+Tested in Unity, not in VRChat yet.
+
+- **Avatar Optimizer (AAO)** no longer stops the upload with *Trace And Optimize* on its default settings.
+- Clothes also go through with an SPS toy on the same outfit when the outfit's bones have extra text in their names
+  (`Hips_Jacket`, VRCFury Armature Link). Avatars with the problem need Remove, then Install once.
+- Ctrl+Z after Install no longer breaks the portal. Hands without a little finger can be used.
+- Remove keeps other materials you put on later (installed with v0.2.11 or newer), but not edits to Echo's own copies.
+- The play-mode check no longer lists most SPS toys as missing portal copies.
+
 ## New in v0.2.14
 
 Clothes now go through the portal when an SPS toy hangs on the same outfit's own hips, or on another main bone such as the chest.
@@ -175,7 +186,7 @@ Console lines that start with `[Portal]` or `[Echo Portals]`, with private names
 - Use [Poiyomi](https://www.poiyomi.com) or [lilToon](https://lilxyzw.github.io/lilToon/) on the parts that
   should go through the portal. You can mix them, even on the same mesh. Tested with free Poiyomi Toon 10.0.29,
   Toon 9.3, Pro 10 and 11, and the [supported lilToon shaders](#about-liltoon).
-- A humanoid rig with Chest, Head and the index, middle and little finger bones mapped on both hands.
+- A humanoid rig with Chest, Head and the index, middle and little (or ring) finger bones mapped on both hands.
 - Poiyomi's own *Dissolve* effect keeps working with the portal (since 0.2.6 the cut is Echo's own code, not
   Poiyomi's Dissolve). A dissolve animation also plays on the part coming out of the other ring.
 - **Modular Avatar** outfits: its *Mesh Settings* (bounds set on an outfit) move the outfit's meshes off the portal's
@@ -185,8 +196,9 @@ Console lines that start with `[Portal]` or `[Echo Portals]`, with private names
   to keep apart and rebuilds the animator. If it's set to optimize the avatar, the build stops and says so: untick
   *Apply on Upload* on its component for that avatar (with no component, turn off d4rk's *Always Optimize on Upload*
   setting).
-- **Avatar Optimizer (AAO):** if its *Trace and Optimize* removes unused objects, it can remove a part Echo needs, and the build stops.
-  Untick *Remove unused Objects Automatically* there. Tested that way with 1.9; other avatar optimizers haven't been tested.
+- **Avatar Optimizer (AAO):** works with *Trace And Optimize*. Echo Portals turns off its *Remove unused Objects* for the build,
+  because it would remove a part of the blue portal. The setting on your avatar isn't changed. Tested in Unity with 1.9; other
+  avatar optimizers haven't been tested. (Up to v0.2.14, untick *Remove unused Objects Automatically* yourself.)
 - **PC only.** VRChat doesn't allow these avatar shaders or avatar cameras on Android / Quest.
 
 ## Install with ALCOM / VCC
@@ -301,7 +313,9 @@ materials and VRCFury Full Controllers, then removes the portal rig. Installs ma
 avatar's original name to find the record. If you renamed the avatar, name it back first. New installs have
 their own ID. Keep the files in `Assets/EchoPortals/Generated` because other avatars may still use them.
 
-Remove keeps any replacement Full Controller you assigned after installation.
+Remove keeps any replacement Full Controller you assigned after installation. If you installed with v0.2.11 or newer, it also
+keeps other materials you put on your avatar since then. Edits to Echo's own copies, or to a duplicate of one, aren't kept. Note
+those changes first and redo them on your own material after Remove.
 If *Portal* is missing, Remove finds the record by the avatar's name, or by the Echo materials and controllers it still uses.
 In the second case it lists the slots it would restore and asks first.
 
@@ -439,8 +453,11 @@ To send parts through:
   sit in the wrong place on the copy. Echo doesn't notice this.
 - **Clothing attached to an SPS toy's own bone**, or to an extra outfit bone the toy hangs on, counts as part of the toy and isn't
   cut. Clothing that only shares a main bone with the toy (hips, chest) goes through if the outfit is attached with Modular Avatar
-  or VRCFury's Armature Link and you installed with v0.2.14 or newer. With Armature Link, the outfit's bones also need the same
-  names as yours (`Hips`, not `Hips_Jacket`). Toys saved by a very old VRCFury version still keep these clothes with them.
+  or VRCFury's Armature Link and you installed with v0.2.14 or newer (v0.2.15 if an Armature Link outfit's bones have extra text
+  in their names, like `Hips_Jacket`). Toys saved by a very old VRCFury version still keep these clothes with them.
+- **Two outfits attached with VRCFury's Armature Link that both have an extra bone of the same name** (such as `Skirt_1`): on the
+  copy, the second outfit can be in the wrong place and the wrong size there. The same goes for an outfit whose armature is scaled 100 times larger or
+  smaller than yours. A fix is planned. With Modular Avatar, same-named bones work.
 - **Several SPS plugs on one avatar** go through the portal together, when the first one does.
 - **Echo Easy on the same avatar:** use [Echo Easy 0.2.5](https://github.com/NexRushVr/echo-easy/releases/tag/v0.2.5)
   or newer; then the order doesn't matter. (Up to v0.2.11, the upload could stop with SPS on VRCFury 1.1542 or older if the

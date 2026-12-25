@@ -112,14 +112,7 @@ public static class PortalCloneView
         var on = Clip("CloneViewOn", 1); var off = Clip("CloneViewOff", 0);
         var ctrlPath = AssetDatabase.GenerateUniqueAssetPath($"{clipFolder}/CloneView.controller");
         var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
-        ctrl.AddParameter(Param, AnimatorControllerParameterType.Float);
-        var sm = ctrl.layers[0].stateMachine;
-        var sOff = sm.AddState("Off"); sOff.motion = off; sOff.writeDefaultValues = false;
-        var sOn = sm.AddState("On"); sOn.motion = on; sOn.writeDefaultValues = false;
-        sm.defaultState = sOff;
-        var t1 = sOff.AddTransition(sOn); t1.hasExitTime = false; t1.duration = 0; t1.AddCondition(AnimatorConditionMode.Greater, 0.5f, Param);
-        var t2 = sOn.AddTransition(sOff); t2.hasExitTime = false; t2.duration = 0; t2.AddCondition(AnimatorConditionMode.Less, 0.5f, Param);
-        EditorUtility.SetDirty(ctrl);
+        PortalMenu.OnOff(ctrl, Param, ("Off", off), ("On", on));
         var api = Type.GetType("com.vrcfury.api.FuryComponents, com.vrcfury.api") ?? throw new InvalidOperationException("VRCFury's public API wasn't found: update VRCFury");
         var fc = api.GetMethod("CreateFullController").Invoke(null, new object[] { rig.gameObject });
         fc.GetType().GetMethod("AddController").Invoke(fc, new object[] { ctrl, VRCAvatarDescriptor.AnimLayerType.FX });

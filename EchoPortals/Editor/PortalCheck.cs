@@ -15,6 +15,29 @@ public static class PortalCheck
     // Compatibility for external editor scripts that ask about this specific family.
     public static bool IsPoiyomi(Material m) => PortalShaders.Poiyomi.Recognizes(m);
 
+    const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+    // With "Remove unused Objects" on, AAO merges the empty Size object above the blue frame away and the frame with it, so
+    // every install that has one stops building. Switched off on the build copy only. Installs without a Size object and
+    // avatars where AAO's own debug options already keep it build today, so they stay as they are.
+    internal static bool KeepFromAao(GameObject avatar)
+    {
+        var size = avatar.transform.Find(PortalBuilder.RigName + "/PortalA/Size");
+        if (!PortalGuard.Repairable(avatar) || !size) return false;
+        bool off = false;
+        foreach (var aao in avatar.GetComponents<MonoBehaviour>().Where(m => m && m.GetType().FullName == "Anatawa12.AvatarOptimizer.TraceAndOptimize"))
+        {
+            var field = aao.GetType().GetField("removeUnusedObjects", Any);
+            if (!(field?.GetValue(aao) is true)) continue;
+            var debug = aao.GetType().GetField("debugOptions", Any)?.GetValue(aao);
+            if (debug?.GetType().GetField("noConfigureMiddleMergeBone", Any)?.GetValue(debug) is true) continue;
+            if (debug?.GetType().GetField("exclusions", Any)?.GetValue(debug) is GameObject[] kept && kept.Contains(size.gameObject)) continue;
+            field.SetValue(aao, false);
+            off = true;
+        }
+        return off;
+    }
+
     // AAO reads the root component, then removes it during NDMF. Keep the warning for the play-mode check.
     internal static string AaoWarning(GameObject avatar)
     {
@@ -25,8 +48,8 @@ public static class PortalCheck
             // Echo Easy switches it off on the build copy while the avatar has clones.
             if (avatar.GetComponentsInChildren<MonoBehaviour>(true).Any(m => m && m.GetType().Name == "EchoEasySettings" &&
                 m.GetType().GetField("builtVersion")?.GetValue(m) is int built && built > 0)) return null;
-            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-            if (aao.GetType().GetField("removeUnusedObjects", flags)?.GetValue(aao) is true)
+            // a build copy goes through KeepFromAao, so only an install without a Size object still needs the warning
+            if (!avatar.transform.Find(PortalBuilder.RigName + "/PortalA/Size") && aao.GetType().GetField("removeUnusedObjects", Any)?.GetValue(aao) is true)
                 return "WARNING AAO Trace And Optimize can remove the blue portal's frame (FrameA), which stops the build. " +
                     "Untick \"Remove unused Objects Automatically\" on the avatar before uploading.";
         }
@@ -191,7 +214,10 @@ public static class PortalCheck
                 if (!x.gameObject.activeSelf && !toggled.Contains(AnimationUtility.CalculateTransformPath(x, root))) return false;
             return true;
         }
-        var toy = PortalBuilder.Toys(root);
+        // VRCFury takes the plugs off when it builds, so after a build ask what the build saw before
+        var before = PortalRootBones.ToysBefore(root);
+        var toys = PortalBuilder.Toys(root, true);   // the same list as the Planner
+        bool toy(Renderer r) => before != null ? before.Contains(r.transform) : toys(r);
         var whole = PortalBuilder.WholeParts(avatar, rig);
         var outside = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
             .Where(s => !s.transform.IsChildOf(rig) && !installed.Contains(s) && !PortalBuilder.EchoPuppet(s.transform, root) && s.sharedMesh && !whole.Contains(s) && !toy(s)
@@ -200,9 +226,9 @@ public static class PortalCheck
             .Select(s => s.name).ToList();
         sb.AppendLine(outside.Count == 0 ? "OK: no supported Poiyomi or lilToon skin outside the portal set can be shown"
                                          : $"These parts need portal copies. {string.Join(", ", outside)}. " + PortalInstaller.OutfitHelp);
-        var rigid = PortalBuilder.RigidParts(avatar).Where(r => CanShow(r.transform) && (r.enabled || toggled.Contains(AnimationUtility.CalculateTransformPath(r.transform, root)))).Select(r => AnimationUtility.CalculateTransformPath(r.transform, root)).ToList();
+        var rigid = PortalBuilder.RigidParts(avatar).Where(r => !toy(r) && CanShow(r.transform) && (r.enabled || toggled.Contains(AnimationUtility.CalculateTransformPath(r.transform, root)))).Select(r => AnimationUtility.CalculateTransformPath(r.transform, root)).ToList();
         var results = PortalRigid.Report(avatar).ToList();
-        rigid.AddRange(whole.Select(s => P(s.transform)));
+        rigid.AddRange(whole.Where(s => !toy(s)).Select(s => P(s.transform)));
         if (results.Count > 0 || rigid.Count > 0) sb.AppendLine(PortalRigid.Help);
         foreach (var result in results) sb.AppendLine("  " + result);
         if (rigid.Count > 0) sb.AppendLine($"  Still whole ({rigid.Count}): {string.Join(", ", rigid)}");

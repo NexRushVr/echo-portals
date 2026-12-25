@@ -29,6 +29,8 @@ public static class PortalMergeArmature
         && t.GetField("prefix", BindingFlags.Public | BindingFlags.Instance)?.FieldType == typeof(string)
         && t.GetField("suffix", BindingFlags.Public | BindingFlags.Instance)?.FieldType == typeof(string);
 
+    internal static bool Is(Transform t) => t.GetComponents<MonoBehaviour>().Any(m => m && m.GetType().FullName == TypeName);
+
     static Component Find(Transform t, Transform root)
     {
         for (var x = t; x && x != root; x = x.parent)
