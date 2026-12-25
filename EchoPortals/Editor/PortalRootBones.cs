@@ -58,6 +58,21 @@ public static class PortalRootBones
     static HashSet<Transform> toys;
     internal static HashSet<Transform> ToysBefore(Transform root) => Current(root) ? toys : null;
 
+    // The bones of linked outfits (PortalOutfitLinks) that copied bones follow, read before VRCFury renames and moves them.
+    // Empty for older installs, which build as before.
+    // extra = v0.2.15 gave this bone no link of its own: it took your bone with that name, or the one of the outfit before.
+    static readonly Dictionary<Transform, bool> outfitBones = new();
+    // everything on the avatar then
+    static readonly HashSet<Transform> before = new();
+    internal static bool OutfitBone(Transform root, Transform bone, out bool extra)
+    {
+        extra = false;
+        if (!Current(root) || outfitBones.Count == 0) return false;
+        // VRCFury's new objects around a linked bone ("[VF..] Chest from Jacket", "Toggle From Jacket") go with that bone.
+        while (!before.Contains(bone) && bone.childCount == 1) bone = bone.GetChild(0);
+        return outfitBones.TryGetValue(bone, out extra);
+    }
+
     // copies whose Echo face link (VRCFury BlendShape Link) finds their own wearer, decided once right before VRCFury runs
     static HashSet<SkinnedMeshRenderer> linkedCopies;
     // the mesh each portal body and copy had before any tool ran
@@ -109,7 +124,7 @@ public static class PortalRootBones
         owner = avatar; bodies.Clear(); notes.Clear(); recordedCopies = null; linkedCopies = null; recordedMesh.Clear(); building = false;
         var root = avatar.transform;
         var rig = root.Find(PortalBuilder.RigName);
-        recordedWhole.Clear(); plugs = default; toys = null;
+        recordedWhole.Clear(); plugs = default; toys = null; outfitBones.Clear(); before.Clear();
         if (!rig) return;
         if (rig != buildRig) ReadMarker(rig);
         if (PortalCheck.AaoWarning(avatar) is string warning) notes.Add(warning);
@@ -154,6 +169,20 @@ public static class PortalRootBones
         if (shared.Count > 0) plugs = (PortalSps.PlugMeshes(found), shared, found.Length);
         foreach (var spot in rig.Cast<Transform>().Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.name, @"^Spot(A|B\d*|C[AB]\d+)$") && !t.GetComponent<VRC.SDK3.Dynamics.Constraint.Components.VRCParentConstraint>()))
             Warn($"WARNING: {spot.name} lost the constraint that puts its portal in your hand (Undo after Install can do that), so you can't place that portal. Remove Echo Portals from the avatar and install it again.");
+        var anim = avatar.GetComponent<Animator>();
+        var own = PortalInstaller.OwnOutfitBones(avatar);
+        if (own != false && anim && anim.isHuman && anim.GetBoneTransform(HumanBodyBones.Hips) is Transform hips)
+            try
+            {
+                var links = new PortalOutfitLinks(root, hips);
+                var seen = new HashSet<string>();
+                foreach (var t in PortalBoneParents.Followed(rig).Select(c => c.Sources[0].SourceTransform).Where(t => !t.IsChildOf(hips)).Distinct())
+                    if (!PortalMergeArmature.Resolve(t, root, out _) && links.Resolve(t, out _, out _))
+                        outfitBones[t] = links.NamePath(t) is string path && (path == t.name || !seen.Add(path)) && !PortalRigid.Carries(avatar, t);   // a ticked part on it always had its own links
+                if (own == null && !outfitBones.ContainsValue(true)) outfitBones.Clear();   // the install record is missing: an old install normally has none of those links
+                if (outfitBones.Count > 0) before.UnionWith(root.GetComponentsInChildren<Transform>(true));
+            }
+            catch (Exception e) { Debug.LogWarning("[Portal] Echo couldn't read the outfits' links: " + e.Message); }
         try
         {
             var toy = PortalBuilder.Toys(root, true);

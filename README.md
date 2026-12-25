@@ -4,6 +4,16 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.16
+
+For outfits attached with VRCFury's Armature Link. Tested in Unity, not in VRChat yet.
+
+- Two outfits with the same extra bone name (such as `Skirt_1`), or an outfit bone named like another bone of your avatar: the copy
+  now shows them in the right place and size.
+- Outfits whose armature is scaled 100 times larger or smaller than yours have the right size on the copy.
+
+Avatars with the problem need Remove, then Install once. The others build as before.
+
 ## New in v0.2.15
 
 Tested in Unity, not in VRChat yet.
@@ -455,9 +465,11 @@ To send parts through:
   cut. Clothing that only shares a main bone with the toy (hips, chest) goes through if the outfit is attached with Modular Avatar
   or VRCFury's Armature Link and you installed with v0.2.14 or newer (v0.2.15 if an Armature Link outfit's bones have extra text
   in their names, like `Hips_Jacket`). Toys saved by a very old VRCFury version still keep these clothes with them.
-- **Two outfits attached with VRCFury's Armature Link that both have an extra bone of the same name** (such as `Skirt_1`): on the
-  copy, the second outfit can be in the wrong place and the wrong size there. The same goes for an outfit whose armature is scaled 100 times larger or
-  smaller than yours. A fix is planned. With Modular Avatar, same-named bones work.
+- **Two outfits attached with VRCFury's Armature Link that both have an extra bone of the same name** (such as `Skirt_1`), or an
+  outfit whose armature is scaled 100 times larger or smaller than yours: installed with v0.2.15 or older, they can be in the wrong
+  place or size on the copy. Remove, then Install once with v0.2.16 or newer. Same-named moving bones need extra constraints. Close
+  to VRChat's limit, some of them stand still on the copy, and Echo warns you.
+- **A prop or doll with a full skeleton of its own** that isn't linked to your avatar takes your pose on the copy.
 - **Several SPS plugs on one avatar** go through the portal together, when the first one does.
 - **Echo Easy on the same avatar:** use [Echo Easy 0.2.5](https://github.com/NexRushVr/echo-easy/releases/tag/v0.2.5)
   or newer; then the order doesn't matter. (Up to v0.2.11, the upload could stop with SPS on VRCFury 1.1542 or older if the

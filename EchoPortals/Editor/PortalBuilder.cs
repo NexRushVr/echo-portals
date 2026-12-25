@@ -314,6 +314,7 @@ public static class PortalBuilder
                 for (var t = b; t && t != hips.parent; t = t.parent) { if (!t.IsChildOf(hips)) break; needed.Add(t); }
         needed.Add(hips);
         var map = new Dictionary<Transform, Transform>();
+        var links = new PortalOutfitLinks(root.transform, hips);
         Transform Copy(Transform src)
         {
             if (map.TryGetValue(src, out var c)) return c;
@@ -343,7 +344,7 @@ public static class PortalBuilder
             EditorUtility.CopySerialized(s, c);
             c.sharedMesh = s.sharedMesh;
             c.enabled = s.enabled && ActiveUnder(s.transform.parent, root.transform);
-            c.bones = s.bones.Select(b => { if (!b) return flip; int made = 0; var x = CopyBone(b, root.transform, hips, map[hips], map, ref made); extraBones += made; return x ? x : flip; }).ToArray();   // separate armatures too
+            c.bones = s.bones.Select(b => { if (!b) return flip; int made = 0; var x = CopyBone(b, root.transform, hips, map[hips], map, links, ref made); extraBones += made; return x ? x : flip; }).ToArray();   // separate armatures too
             for (int i = 0; i < s.sharedMesh.blendShapeCount; i++) c.SetBlendShapeWeight(i, s.GetBlendShapeWeight(i));
             Setup(c, mats.Select((m, i) => m ? CopyVariant(m) : Nothing()).ToArray(), frameB, map[hips]);
             Prepare();
@@ -477,12 +478,18 @@ public static class PortalBuilder
     }
 
     // copy of a skin bone under the copied skeleton. Bones under the avatar's hips mirror their path; bones of a separate
-    // armature (vendor hair/props merged by VRCFury Armature Link at build) attach below the copy of the first ancestor that
-    // shares a name with an avatar bone (e.g. their "Head"). null = no anchor found (caller falls back to Flip).
+    // armature attach below the copy of the avatar bone that Modular Avatar or VRCFury's Armature Link puts them on; with neither,
+    // below the copy of the first ancestor that shares a name with an avatar bone (e.g. their "Head"). null = no anchor found
+    // (caller falls back to Flip). links = null: an older install. Names decide there, and when the link leads nowhere.
+    static Transform CopyBone(Transform src, Transform root, Transform hips, Transform hipsCopy, Dictionary<Transform, Transform> map, PortalOutfitLinks links, ref int created)
+    {
+        var c = links == null ? null : CopyOne(src, root, hips, hipsCopy, map, links, ref created);
+        return c ? c : CopyOne(src, root, hips, hipsCopy, map, null, ref created);
+    }
     static readonly HashSet<Transform> resolving = new HashSet<Transform>();
     static bool Follows(Transform copy, Transform src) =>
         copy.GetComponent<VRCParentConstraint>() is VRCParentConstraint k && k.Sources.Count == 1 && k.Sources[0].SourceTransform == src;
-    static Transform CopyBone(Transform src, Transform root, Transform hips, Transform hipsCopy, Dictionary<Transform, Transform> map, ref int created)
+    static Transform CopyOne(Transform src, Transform root, Transform hips, Transform hipsCopy, Dictionary<Transform, Transform> map, PortalOutfitLinks links, ref int created)
     {
         bool outfitBone = false;
         if (!src || src == root || !src.IsChildOf(root)) return null;
@@ -492,23 +499,35 @@ public static class PortalBuilder
         {
             // a Modular Avatar outfit (Merge Armature): its bones go where Modular Avatar merges them (the avatar bone at the
             // same path, prefix and suffix taken off), never to some other bone that happens to share a name
+            // (the same for VRCFury's Armature Link: the bone at the same path below its target, the extra text taken off)
+            bool same = false; var m = Matrix4x4.identity;
             if (PortalMergeArmature.Resolve(src, root, out var merged))
             {
                 outfitBone = true;
+                if (merged) { same = PortalMergeArmature.SamePose(src, merged); m = merged.worldToLocalMatrix * src.localToWorldMatrix; }
+            }
+            else if (links != null && links.Resolve(src, out merged, out m))
+            {
+                outfitBone = true;
+                // With another name it gets its own bone: VRCFury keeps the outfit's if a PhysBone or a clip moves it. If nothing
+                // does, the bone trim takes the link away again.
+                same = merged && merged.name == src.name && PortalOutfitLinks.Same(merged, m);
+            }
+            if (outfitBone)
+            {
                 if (merged && !resolving.Add(src)) return null;   // merge targets that lead back into each other
                 if (merged)
                 try
                 {
-                    if (PortalMergeArmature.SamePose(src, merged)) return map[src] = CopyBone(merged, root, hips, hipsCopy, map, ref created);
+                    if (same) return map[src] = CopyBone(merged, root, hips, hipsCopy, map, links, ref created);
                     // fitted (moved, turned or scaled against the avatar bone): Modular Avatar keeps it below that bone, so the
                     // copy gets its own bone below the avatar bone's copy, following it in local space
-                    var under = CopyBone(merged, root, hips, hipsCopy, map, ref created);
+                    var under = CopyBone(merged, root, hips, hipsCopy, map, links, ref created);
                     if (!under) return null;
                     var f = under.Cast<Transform>().FirstOrDefault(t => t.name == src.name && Follows(t, src));
                     if (!f)
                     {
                         f = Child(under, src.name);
-                        var m = merged.worldToLocalMatrix * src.localToWorldMatrix;
                         f.localPosition = m.GetColumn(3); f.localRotation = m.rotation; f.localScale = m.lossyScale;
                         Source(Add<VRCParentConstraint>(f, true), src);
                         created++;
@@ -521,13 +540,14 @@ public static class PortalBuilder
             else
             {
                 var twin = hips.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == src.name);
-                if (twin) return map[src] = CopyBone(twin, root, hips, hipsCopy, map, ref created);
+                if (twin) return map[src] = CopyBone(twin, root, hips, hipsCopy, map, links, ref created);
             }
         }
-        var parent = CopyBone(src.parent, root, hips, hipsCopy, map, ref created);
+        var parent = CopyBone(src.parent, root, hips, hipsCopy, map, links, ref created);
         if (!parent) return null;
-        // an outfit's own bone only reuses a copy that follows it (two outfits can have chains with the same names)
-        var c = outfitBone ? parent.Cast<Transform>().FirstOrDefault(t => t.name == src.name && Follows(t, src)) : parent.Find(src.name);
+        // an outfit's own bone only reuses a copy that follows it (two outfits can have chains with the same names),
+        // and so does yours (an outfit's bone can have its name)
+        var c = outfitBone || links != null && src.IsChildOf(hips) ? parent.Cast<Transform>().FirstOrDefault(t => t.name == src.name && Follows(t, src)) : parent.Find(src.name);
         if (!c)
         {
             c = Child(parent, src.name);
@@ -579,6 +599,7 @@ public static class PortalBuilder
         }
         // bones: reuse copies that exist (same path under the copied hips), add the rest with their constraints
         int newBones = 0; var unanchored = new HashSet<string>();
+        var links = PortalInstaller.OwnOutfitBones(root) == true ? new PortalOutfitLinks(root.transform, hips) : null;
         foreach (var exit in exits)
         {
             var flip = exit.Find("Flip"); var frameB = Frame(exit); var exitCopies = exit.Find("Copy");
@@ -586,7 +607,7 @@ public static class PortalBuilder
             var bmap = new Dictionary<Transform, Transform>();
             foreach (var (s, mats, copyName) in add.Where(p => p.copyName != null))
             {
-                var bones = s.bones.Select(b => { if (!b) return flip; var x = CopyBone(b, root.transform, hips, hipsCopy, bmap, ref newBones); if (!x) unanchored.Add(s.name); return x ? x : flip; }).ToArray();
+                var bones = s.bones.Select(b => { if (!b) return flip; var x = CopyBone(b, root.transform, hips, hipsCopy, bmap, links, ref newBones); if (!x) unanchored.Add(s.name); return x ? x : flip; }).ToArray();
                 var cgo = Child(exitCopies, copyName).gameObject;
                 cgo.SetActive(s.gameObject.activeSelf);
                 var c = cgo.AddComponent<SkinnedMeshRenderer>();

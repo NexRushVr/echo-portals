@@ -66,6 +66,45 @@ public static class PortalBoneParents
         k.SolveInLocalSpace = local; k.GlobalWeight = 1; k.Locked = true; k.RebakeOffsetsWhenUnfrozen = false; k.FreezeToWorld = false; k.IsActive = true;
     }
 
+    // the copies' links to bones of yours (or of an outfit)
+    internal static IEnumerable<VRCParentConstraint> Followed(Transform rig) => rig.GetComponentsInChildren<VRCParentConstraint>(true)
+        .Where(c => c.SolveInLocalSpace && c.Sources.Count == 1 && c.Sources[0].SourceTransform is Transform t && t && t.IsChildOf(rig.parent) && !t.IsChildOf(rig));
+
+    // Too many constraints: copied bones of linked outfits do without theirs, but only if that is enough. First the bones that
+    // never move (they lose nothing), then those v0.2.15 gave no link of their own, then the rest. In each group full portaling,
+    // clones and later exits go before the first exit, and the tips of a chain before its root.
+    // extraOnly = only the ones v0.2.15 didn't have (the bone trim's extras may cover the rest). Returns how many constraints are gone.
+    internal static int Release(GameObject avatar, Transform rig, int over, bool extraOnly = false)
+    {
+        var root = avatar.transform;
+        if (over <= 0) return 0;
+        var links = new List<(VRCParentConstraint c, bool extra, int frees)>();
+        foreach (var c in Followed(rig))
+            if (PortalRootBones.OutfitBone(root, c.Sources[0].SourceTransform, out bool extra) && (extra || !extraOnly))
+                links.Add((c, extra, 1 + c.GetComponents<VRCScaleConstraint>().Length));
+        if (links.Count == 0 || links.Sum(l => l.frees) + (extraOnly ? PortalBoneTrim.Extras(avatar) : 0) < over) return 0;
+        var moving = Moving(avatar, rig);
+        bool Moves(VRCParentConstraint c) => moving.Contains(c.Sources[0].SourceTransform) || c.Sources[0].SourceTransform.GetComponentsInParent<Animator>(true).Any(a => a.transform != root && a.runtimeAnimatorController);
+        int Exit(Transform t)
+        {
+            while (t.parent != rig) t = t.parent;
+            return t.name == "PortalB" ? 1 : t.name.StartsWith("PortalB", StringComparison.Ordinal) ? int.Parse(t.name.Substring(7)) : t.name.StartsWith("Clone", StringComparison.Ordinal) ? 1000 : 2000;
+        }
+        var names = new List<string>();
+        int gone = 0;
+        foreach (var (l, moves) in links.Select(l => (l, moves: Moves(l.c))).OrderBy(x => x.moves).ThenByDescending(x => x.l.extra)
+            .ThenByDescending(x => Exit(x.l.c.transform)).ThenByDescending(x => Depth(x.l.c.transform)).ToList())
+        {
+            if (gone >= over) break;
+            if (moves) names.Add(l.c.name);
+            foreach (var s in l.c.GetComponents<VRCScaleConstraint>()) UnityEngine.Object.DestroyImmediate(s);
+            PortalBoneTrim.Bake(l.c);
+            gone += l.frees;
+        }
+        PortalBoneTrim.WarnStill(names.Distinct().ToList());
+        return gone;
+    }
+
     public static string Apply(GameObject avatar)
     {
         var root = avatar.transform;
@@ -477,6 +516,9 @@ public static class PortalBoneParents
             PortalBoneTrim.Apply(avatar, links, existing, scales);
             int total = avatar.GetComponentsInChildren<VRCConstraintBase>(true).Length;
             int all = total + spaces.reserve + avatar.GetComponentsInChildren<UnityEngine.Animations.IConstraint>(true).Length;
+            // The outfit bones' links that v0.2.15 didn't have make room first, so they don't cost a part its place.
+            int gone = Release(avatar, rig, all - PortalPlanner.ConstraintCap, extraOnly: true);
+            total -= gone; all -= gone; before -= gone;
             // A part that stays at the ring is worse than a bone that doesn't move on the copy.
             int extra = pivot ? 0 : PortalBoneTrim.Extras(avatar);
             if (extra > 0 && all > PortalPlanner.ConstraintCap && all - extra <= PortalPlanner.ConstraintCap)

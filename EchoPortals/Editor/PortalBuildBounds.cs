@@ -59,6 +59,12 @@ public sealed class PortalBuildBounds : IVRCSDKPreprocessAvatarCallback
         int optional = spaces?.automatic ?? PortalBoneParents.Outside(avatar, rig, cons, out skipped);
         // counted again: Outside may also have dropped some of the bone trim's extras
         if (spaces == null) cons = avatar.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Length;
+        try { cons -= PortalBoneParents.Release(avatar, rig, cons - PortalPlanner.ConstraintCap); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[Portal] Couldn't free the constraints of outfit bones: " + e.Message);
+            cons = avatar.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Length;
+        }
         try { PortalBoneParents.WarnLoose(avatar.transform, rig); }
         catch (Exception e) { Debug.LogWarning("[Portal] Couldn't check the copy's bones: " + e.Message); }
         int contacts = avatar.GetComponentsInChildren<VRC.Dynamics.ContactBase>(true).Length;

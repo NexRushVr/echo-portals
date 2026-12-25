@@ -160,6 +160,7 @@ internal sealed class PortalRigid
         wearers.TryGetValue(s, out var p) ? p.copies.FirstOrDefault(c => c && c.transform.IsChildOf(container)) : null;
     internal static PortalRigid Get(GameObject avatar) => builds.TryGetValue(avatar, out var data) ? data : null;
     internal static bool Active(GameObject avatar) => Get(avatar)?.parts.Any(p => p.wearer) == true;
+    internal static bool Carries(GameObject avatar, Transform bone) => Get(avatar)?.parts.Any(p => p.pivot && p.pivot.IsChildOf(bone)) == true;
     internal static int AddedConstraints(GameObject avatar) => Get(avatar)?.spaces?.chosen ?? 0;
 
     internal static bool Unique(Transform t, Transform root)
@@ -492,7 +493,8 @@ internal sealed class PortalRigid
         if (ForBuild(avatar) != this) throw new InvalidOperationException("Wrong avatar for rigid conversion.");
         // The selectors have served their purpose. Don't ship a second reference to each original mesh.
         if (selectors && selectors.parent == rig && IsSettings(selectors)) Object.DestroyImmediate(selectors.gameObject);
-        int count = 0;
+        // counted each time: Outside may take links away from copied outfit bones to make room
+        int Count() => avatar.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Length;
         if (parts.Any(p => p.reason == null))
         {
             // Decide before changing a renderer or binding. Include SPS and reserve the late FrameA follow.
@@ -506,14 +508,13 @@ internal sealed class PortalRigid
                     .Where(k => k.Key.IsChildOf(hips)).ToDictionary(k => k.Key, k => k.Value);
             }
             Debug.Log(PortalBoneTrim.Apply(avatar));
-            count = avatar.GetComponentsInChildren<VRC.Dynamics.VRCConstraintBase>(true).Length;
-            count += spaces.automatic = PortalBoneParents.Outside(avatar, rig, count, out spaces.skipped, spaces);
+            spaces.automatic = PortalBoneParents.Outside(avatar, rig, Count(), out spaces.skipped, spaces);
         }
         foreach (var p in parts)
         {
             if (p.reason == null) try
             {
-                spaces.chosen += PortalBoneParents.Outside(avatar, rig, count + spaces.chosen, out _, spaces, p.pivot);
+                spaces.chosen += PortalBoneParents.Outside(avatar, rig, Count(), out _, spaces, p.pivot);
                 Replace(p);
             }
             catch (Exception e) when (p.source && !p.wearer)

@@ -22,6 +22,7 @@ public static class PortalInstaller
         public List<SkinRecord> skins = new();
         public List<ControllerRecord> controllers = new();
         public List<Rest> resting = new();
+        public int outfitBones;   // 1 = the copied bones of linked outfits are where VRCFury puts the outfits' bones (PortalOutfitLinks)
     }
 
     static GameObject Selected()
@@ -271,7 +272,7 @@ public static class PortalInstaller
         var work = $"{WorkRoot}/{id}";
         if (System.IO.Directory.Exists(work) || AssetDatabase.IsValidFolder(work))
             throw new InvalidOperationException("This folder is already in use. Try Install again.");
-        var record = new InstallRecord { avatar = root.name, installId = id };
+        var record = new InstallRecord { avatar = root.name, installId = id, outfitBones = 1 };
 
         foreach (var s in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
@@ -463,6 +464,8 @@ public static class PortalInstaller
         catch (Exception) { } // Other lookups still run without a whole-part record.
         return info;
     }
+
+    internal static bool? OwnOutfitBones(GameObject avatar) => Read(avatar).record is { } r ? r.outfitBones > 0 : (bool?)null;   // null = no record
 
     internal static List<Rest> Resting(GameObject avatar) =>
         Read(avatar) is { problem: null } info ? info.record?.resting : null;

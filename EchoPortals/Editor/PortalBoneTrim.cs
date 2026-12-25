@@ -33,13 +33,18 @@ public static class PortalBoneTrim
         foreach (var s in extraScales) if (s) UnityEngine.Object.DestroyImmediate(s);
         foreach (var c in extraLinks) if (c) Bake(c);
         extraScales.Clear(); extraLinks.Clear();
+        WarnStill(names, rigid);
+    }
+
+    internal static void WarnStill(List<string> names, bool rigid = false)
+    {
         if (names.Count > 0) Debug.LogWarning("[Portal] These bones won't move or change size on the portal copy: " +
             string.Join(", ", names.Take(8)) + (names.Count > 8 ? $" (+{names.Count - 8} more)" : "") +
             (rigid ? ". Echo can't copy that while rigid parts are ticked in the Planner."
                    : $". The avatar is close to VRChat's limit of {PortalPlanner.ConstraintCap} constraints."));
     }
 
-    static void Bake(VRCParentConstraint c)
+    internal static void Bake(VRCParentConstraint c)
     {
         var from = c.Sources[0].SourceTransform;
         c.transform.localPosition = from.localPosition; c.transform.localRotation = from.localRotation; c.transform.localScale = from.localScale;
@@ -135,7 +140,9 @@ public static class PortalBoneTrim
             var src = c.Sources[0].SourceTransform;
             bool rigid = existing?.Contains(c) == true;
             if (!src || src.IsChildOf(rig) || !src.IsChildOf(root)) continue;
-            if (src.name != c.transform.name && !rigid)
+            // VRCFury renames linked bones, and copies with the same name. Older installs keep their constraints as before.
+            bool renamed = src.name != c.transform.name && !rigid;
+            if (renamed && !PortalRootBones.OutfitBone(root, src, out _))
             {
                 // Modular Avatar adds an ID to the name of a merged outfit bone. Its link stays; only its size was missing.
                 if (full && (scaled.Contains(src) || ownScaled.Contains(src)) && !c.GetComponent<VRCScaleConstraint>() &&
@@ -146,17 +153,17 @@ public static class PortalBoneTrim
             if (projected != null)
             {
                 if (addScale) scaleAdded++;
-                if (!moving.Contains(src)) removed++;
+                if (!moving.Contains(src) && !(renamed && own.Contains(src))) removed++;
                 continue;
             }
-            if (addScale)
+            if (addScale && !(renamed && full))
             {
                 var sc = AddScale(c, src);
                 if (rigid) scales.Add(sc);
                 scaleAdded++;
             }
-            else if (full && ownScaled.Contains(src) && !c.GetComponent<VRCScaleConstraint>()) extraScales.Add(AddScale(c, src));
-            if (rigid || moving.Contains(src)) { kept++; continue; }
+            else if (full && (addScale || ownScaled.Contains(src)) && !c.GetComponent<VRCScaleConstraint>()) extraScales.Add(AddScale(c, src));
+            if (rigid || moving.Contains(src) || renamed && own.Contains(src)) { kept++; continue; }
             if (full && own.Contains(src)) { extraLinks.Add(c); continue; }
             Bake(c);
             removed++;
@@ -166,7 +173,9 @@ public static class PortalBoneTrim
         bool early = PortalRigid.Get(avatar)?.spaces != null;
         if (full)
         {
-            if (Extras(avatar) > 0 && (early || total +
+            // The outfit bones' links that v0.2.15 didn't have don't count here, they are the first to go (PortalBoneParents.Release).
+            int extra = PortalBoneParents.Followed(rig).Count(c => PortalRootBones.OutfitBone(root, c.Sources[0].SourceTransform, out bool x) && x);
+            if (Extras(avatar) > 0 && (early || total - extra +
                 avatar.GetComponentsInChildren<Component>(true).OfType<UnityEngine.Animations.IConstraint>().Count() > PortalPlanner.ConstraintCap - Reserve))
             {
                 removed += extraLinks.Count;

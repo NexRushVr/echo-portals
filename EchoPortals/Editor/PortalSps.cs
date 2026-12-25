@@ -132,11 +132,12 @@ public static class PortalSps
         return found;
     }
 
-    // VRCFury's Armature Links: the outfit bone, whether the bones below it are linked too, and the extra text in their names
-    static List<(Transform bone, bool below, string extra)> ArmatureLinks(Transform root)
+    // VRCFury's Armature Links: the outfit bone, whether the bones below it are linked too, the extra text in their names, the
+    // avatar bone it goes to (null = Echo can't tell) and VRCFury's own data
+    internal static List<(Transform bone, bool below, string extra, Transform to, object link)> ArmatureLinks(Transform root)
     {
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-        var links = new List<(Transform, bool, string)>();
+        var links = new List<(Transform, bool, string, Transform, object)>();
         var anim = root.GetComponent<Animator>();
         object Get(object o, string name) => o?.GetType().GetField(name, F)?.GetValue(o);
         Transform Bone(object b) => b is HumanBodyBones h && h >= 0 && h < HumanBodyBones.LastBone && anim && anim.isHuman ? anim.GetBoneTransform(h) : null;
@@ -172,7 +173,7 @@ public static class PortalSps
         void Read(object f)
         {
             if (f == null || f.GetType().FullName != "VF.Model.Feature.ArmatureLink" || !(f.GetType().GetField("propBone", F)?.GetValue(f) is GameObject bone) || !bone) return;
-            links.Add((bone.transform, Below(f, bone.transform), Extra(f, bone.transform)));
+            links.Add((bone.transform, Below(f, bone.transform), Extra(f, bone.transform), Target(f), f));
         }
         foreach (var c in root.GetComponentsInChildren<MonoBehaviour>(true))
         {
@@ -186,7 +187,7 @@ public static class PortalSps
     }
 
     // the version of VRCFury's saved data (-1 = made just now, so it's the current one)
-    static int Version(object o) => o.GetType().GetProperty("Version")?.GetValue(o) is int v ? v : 0;
+    internal static int Version(object o) => o.GetType().GetProperty("Version")?.GetValue(o) is int v ? v : 0;
 
     // The meshes VRCFury bends for these plugs. null = it doesn't say, a plug has none, or its saved data is too old to tell.
     internal static HashSet<Renderer> PlugMeshes(Component[] plugs)
