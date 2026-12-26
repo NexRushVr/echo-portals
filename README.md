@@ -4,6 +4,12 @@
 
 **Two portals for your VRChat avatar that you place with your own hands. Reach into the blue one and you come out of the orange one.** Free and open source (MIT).
 
+## New in v0.2.17
+
+If you see the inside of your muzzle in **Clone view**, you can now [move the camera up and forward](#adjust-the-clone-view-camera)
+in the Planner. Start with **5 cm up, 10 cm forward** and fine-tune it for your avatar. The camera stays at the eyes
+until you change it. Existing Clone view installs can use this as soon as you update.
+
 ## New in v0.2.16
 
 For outfits attached with VRCFury's Armature Link. Tested in Unity, not in VRChat yet.
@@ -269,7 +275,7 @@ the point where Clone view switches on stay the same.
 2. Expand **Clone view camera (snoot clearance)**. Look at the avatar at rest from the side in Scene view.
    The orange dot shows where the camera sits relative to the face.
 3. Try **5 cm up, 10 cm forward**. Adjust **Up** and **Forward** until the dot just clears the muzzle.
-   Keep the shift small so nearby objects still line up as closely as possible.
+   A long muzzle or a large avatar may need more **Forward**. Keep the shift small so nearby objects still line up as closely as possible.
 4. Changes take effect immediately in the scene. Save it and test the avatar with Clone view on.
    Use Undo or **Reset to eyes** to go back. Removing and reinstalling the rig also resets these settings.
 
