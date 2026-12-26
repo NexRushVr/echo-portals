@@ -12,7 +12,7 @@ using VRC.SDK3.Dynamics.Constraint.Components;
 // Avatars can't move the player's camera, so:
 // - EyeInA (child of PortalA): world ParentConstraint to the head at the avatar's view position, turned so +z = the
 //   avatar's forward at rest -> the eye pose in A space.
-// - CloneCam (child of PortalB/Flip): LOCAL copy of EyeInA (position AND rotation) -> the copy's eyes. Renders into its
+// - CloneCam (child of PortalB/Flip): LOCAL copy of EyeInA with optional clearance in eye space. Renders into its
 //   own render texture (unique size Size).
 // - CloneScreen (rig child, world constraint to the head, 0.1 m in front of the eyes): quad with the window shader
 //   (ZTest Always, overlay queue) showing that texture with your own eye's per-pixel ray -> it lines up with your view.
@@ -25,6 +25,32 @@ public static class PortalCloneView
     public const string Param = "EchoPortals/HeadIn";
     const string Tag = "EchoPortalsEye";
     const float ScreenDist = 0.1f;
+
+    // The local constraint already follows the eyes through the flip. Keeping the adjustment here lets
+    // existing installs use it without moving the screen, the head contact, or either window camera.
+    internal static VRCParentConstraint CameraFollow(Transform rig)
+    {
+        var cam = rig.Find("PortalB/Flip/CloneCam");
+        var follow = cam ? cam.GetComponent<VRCParentConstraint>() : null;
+        if (!follow || !cam.GetComponent<Camera>() || !follow.SolveInLocalSpace || follow.Sources.Count != 1) return null;
+        var eye = rig.Find("PortalA/EyeInA");
+        return eye && follow.Sources[0].SourceTransform == eye ? follow : null;
+    }
+
+    internal static void SetClearance(VRCParentConstraint follow, float upCm, float forwardCm)
+    {
+        if (!float.IsFinite(upCm) || !float.IsFinite(forwardCm)) return;
+        var source = follow.Sources[0];
+        var offset = source.ParentPositionOffset;
+        offset.y = upCm / 100f;
+        offset.z = forwardCm / 100f;
+        if (offset == source.ParentPositionOffset) return;
+        Undo.RecordObject(follow, "Adjust Clone view camera");
+        source.ParentPositionOffset = offset;
+        follow.Sources[0] = source;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(follow);
+        SceneView.RepaintAll();
+    }
 
     public static string Build(GameObject root, string clipFolder, string menu = "Portal")
     {

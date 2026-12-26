@@ -27,8 +27,18 @@ public class PortalPlanner : EditorWindow
     GameObject measuredRoot;
     void OnHierarchyChange() { measured = null; refreshRigid = true; Repaint(); }
     void OnProjectChange() => OnHierarchyChange();
-    void OnEnable() => ObjectChangeEvents.changesPublished += OnEdits;
-    void OnDisable() => ObjectChangeEvents.changesPublished -= OnEdits;
+    bool showCamera;
+    void OnEnable()
+    {
+        ObjectChangeEvents.changesPublished += OnEdits;
+        SceneView.duringSceneGui += DrawCameraGuide;
+    }
+    void OnDisable()
+    {
+        ObjectChangeEvents.changesPublished -= OnEdits;
+        SceneView.duringSceneGui -= DrawCameraGuide;
+        if (showCamera) SceneView.RepaintAll();
+    }
     void OnEdits(ref ObjectChangeEventStream edits)
     {
         for (int i = 0; i < edits.length; i++)
@@ -349,6 +359,49 @@ public class PortalPlanner : EditorWindow
     }
 
     // ---- window ------------------------------------------------------------------------------------------------------
+    void CameraSettings(Transform rig)
+    {
+        EditorGUI.BeginChangeCheck();
+        showCamera = EditorGUILayout.Foldout(showCamera, "Clone view camera (snoot clearance)", true);
+        if (EditorGUI.EndChangeCheck()) SceneView.RepaintAll();
+        if (!showCamera) return;
+        var follow = PortalCloneView.CameraFollow(rig);
+        if (!follow)
+        {
+            EditorGUILayout.HelpBox("This rig has no standard Clone view camera. Check CloneCam and EyeInA. Installs from 0.1 need Remove and Install to add Clone view.", MessageType.Info);
+            return;
+        }
+        EditorGUILayout.LabelField("Look at your avatar from the side in Scene view. Move the orange dot just clear of the muzzle. Distances scale with the avatar. Changes apply immediately and support Undo.", EditorStyles.wordWrappedMiniLabel);
+        var cm = follow.Sources[0].ParentPositionOffset * 100f;
+        EditorGUI.BeginChangeCheck();
+        float up = EditorGUILayout.Slider("Up (cm)", cm.y, 0, 30);
+        float forward = EditorGUILayout.Slider("Forward (cm)", cm.z, 0, 50);
+        if (EditorGUI.EndChangeCheck()) PortalCloneView.SetClearance(follow, up, forward);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("Try 5 cm up, 10 cm forward")) PortalCloneView.SetClearance(follow, 5, 10);
+            if (GUILayout.Button("Reset to eyes")) PortalCloneView.SetClearance(follow, 0, 0);
+        }
+    }
+
+    // Show the equivalent camera position on the original avatar at rest, before the portal flip.
+    void DrawCameraGuide(SceneView view)
+    {
+        if (!showCamera || !avatar || EditorApplication.isPlayingOrWillChangePlaymode || Event.current.type != EventType.Repaint) return;
+        var rig = avatar.transform.Find(PortalBuilder.RigName);
+        var descriptor = avatar.GetComponent<VRCAvatarDescriptor>();
+        var follow = rig ? PortalCloneView.CameraFollow(rig) : null;
+        if (!follow || !descriptor) return;
+        var eye = avatar.transform.TransformPoint(descriptor.ViewPosition);
+        var camera = avatar.transform.TransformPoint(descriptor.ViewPosition + follow.Sources[0].ParentPositionOffset);
+        using (new Handles.DrawingScope(new Color(1f, 0.55f, 0.08f)))
+        {
+            Handles.DrawDottedLine(eye, camera, 4f);
+            Handles.SphereHandleCap(0, camera, Quaternion.identity, HandleUtility.GetHandleSize(camera) * 0.08f, EventType.Repaint);
+            Handles.Label(camera, "  Clone view");
+        }
+    }
+
     void OnGUI()
     {
         scroll = EditorGUILayout.BeginScrollView(scroll);
@@ -393,6 +446,7 @@ public class PortalPlanner : EditorWindow
 
         if (GUILayout.Button("Check outfit changes")) outfits = PortalInstaller.OutfitChanges(avatar, now.rig);
         if (outfits != null) EditorGUILayout.HelpBox(outfits, MessageType.Info);
+        using (new EditorGUI.DisabledScope(problem != null)) CameraSettings(now.rig);
         EditorGUILayout.LabelField("What you want", EditorStyles.boldLabel);
         EditorGUILayout.LabelField($"Every extra body is a full copy of your portal meshes ({now.portalSkins} meshes, {now.portalSlots} material slots, {now.portalTris:N0} triangles) " +
             $"moved by about {now.perCopyConstraints} constraints. They share your meshes and textures, so the download barely grows; " +

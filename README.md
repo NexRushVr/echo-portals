@@ -119,6 +119,7 @@ This is still an early prototype. Back up your project before you install.
 - **See-through window** (only you see it): look into one ring and you see out of the other.
 - **Clone view** (only you see it, off by default): put your head through the blue ring and you see through the
   eyes of the copy that comes out of the orange one. It's a flat picture in front of your eyes (no 3D depth in VR).
+  If you see the inside of your muzzle, [adjust the Clone view camera](#adjust-the-clone-view-camera).
 - **Setup helpers:** an arrow in each ring shows the way in and the way out, and a level gauge on each ring turns green
   when it's straight.
 - **Size** sets the ring radius from 15 cm to 1.2 m at scale 1 (default 30 cm). The rings and cut scale with your avatar.
@@ -257,6 +258,20 @@ remove Echo Portals from the avatar and install it again.
 Each new install gets a folder under `Assets/EchoPortals/Generated/EP-<GUID>`. The letters and numbers identify
 the install. Keep its `install-record.json` and the original materials and controllers. Older installs use
 `Generated/<avatar name>`. A duplicate still shares the original install until you remove and install again.
+
+## Adjust the Clone view camera
+
+If your snoot, hair or visor blocks **Portal > Clone view**, you can move that camera on this avatar.
+You don't need the separate *Clone with its own portals* option. The usual viewpoint, portal windows and
+the point where Clone view switches on stay the same.
+
+1. Select the installed avatar in Unity, outside play mode. Open **Tools > Echo Portals > Planner**.
+2. Expand **Clone view camera (snoot clearance)**. Look at the avatar at rest from the side in Scene view.
+   The orange dot shows where the camera sits relative to the face.
+3. Try **5 cm up, 10 cm forward**. Adjust **Up** and **Forward** until the dot just clears the muzzle.
+   Keep the shift small so nearby objects still line up as closely as possible.
+4. Changes take effect immediately in the scene. Save it and test the avatar with Clone view on.
+   Use Undo or **Reset to eyes** to go back. Removing and reinstalling the rig also resets these settings.
 
 ## Check before uploading
 
